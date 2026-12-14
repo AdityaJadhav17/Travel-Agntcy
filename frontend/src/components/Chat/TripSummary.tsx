@@ -1,4 +1,12 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react"
+import TripDialog from "./TripDialog"
+import {
+  useRef,
+  useLayoutEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
 import { ChevronDown } from "lucide-react"
 import { formatTripDates, type TripContext } from "@/types/tripContext"
 
@@ -11,17 +19,19 @@ const formatDate = new Intl.DateTimeFormat("en-US", {
 const day = (value: string) =>
   value ? formatDate.format(new Date(value)) : "Not set"
 const fieldStyle =
-  "min-h-10 w-full rounded-md border border-travel-control bg-travel-surface px-2 text-travel-text"
+  "min-h-11 min-w-0 w-full text-base md:text-sm rounded-md border border-travel-control bg-travel-surface px-2 text-travel-text"
 const actionStyle =
-  "min-h-10 rounded-md px-2 text-sm font-medium text-travel-text hover:bg-travel-selected focus-visible:outline-2 focus-visible:outline-travel-accent disabled:opacity-50"
+  "min-h-11 rounded-md px-2 text-sm font-medium text-travel-text hover:bg-travel-selected focus-visible:outline-2 focus-visible:outline-travel-accent disabled:opacity-50"
 
 export default function TripSummary({
+  compact,
   trip,
   composerLabel,
   showDetails,
   disabled,
   onSearch,
 }: {
+  compact: boolean
   trip: TripContext
   composerLabel: ReactNode
   showDetails: boolean
@@ -30,6 +40,11 @@ export default function TripSummary({
 }) {
   const [editing, setEditing] = useState<"dates" | "travelers" | null>(null)
   const [expanded, setExpanded] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    if (compact && expanded) dialog.current?.showModal()
+  }, [compact, expanded])
   const controlsId = useId()
   const [children, setChildren] = useState(trip.children ?? 0)
   const [error, setError] = useState("")
@@ -107,25 +122,166 @@ export default function TripSummary({
       prompt = `Change the traveler count to ${adultCount} ${adultCount === 1 ? "adult" : "adults"} and ${children} ${children === 1 ? "child" : "children"}${children ? ` (ages ${ages.join(", ")})` : ""}. Keep the other trip details.`
     }
     setEditing(null)
+    dialog.current?.close()
     setExpanded(false)
     onSearch(prompt)
   }
 
+  const details = (
+    <p className="wrap-break-word">
+      <strong className="font-semibold text-travel-text">{route}</strong>
+      {(hotel || flight || start || end) && ` · ${displayDates}`}
+      {trip.search_type !== "activity_only" && ` · ${party}`}
+      {flight &&
+        trip.is_one_way !== null &&
+        (oneWay ? " · One-way" : " · Round trip")}
+    </p>
+  )
+  const editor = (
+    <div id={controlsId}>
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={editing === "dates"}
+          className={actionStyle}
+          onClick={() => review("dates")}
+        >
+          Change dates
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={editing === "travelers"}
+          className={actionStyle}
+          onClick={() => review("travelers")}
+        >
+          Edit travelers
+        </button>
+      </div>
+      {editing && !disabled && (
+        <form
+          key={editing}
+          aria-label={editing === "dates" ? "Review dates" : "Review travelers"}
+          onSubmit={submit}
+          className={
+            "mt-2 space-y-2 border-t border-travel-border py-2" +
+            (compact ? "" : " max-h-[45dvh] overflow-y-auto")
+          }
+        >
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-2">
+            {editing === "dates" ? (
+              <>
+                <label className="space-y-1">
+                  {hotel ? "Check-in" : "Departure"}
+                  <input
+                    className={fieldStyle}
+                    type="date"
+                    name="start"
+                    defaultValue={start}
+                    required
+                  />
+                </label>
+                {!oneWay && (
+                  <label className="space-y-1">
+                    {hotel ? "Check-out" : "Return"}
+                    <input
+                      className={fieldStyle}
+                      type="date"
+                      name="end"
+                      defaultValue={end}
+                      required
+                    />
+                  </label>
+                )}
+              </>
+            ) : (
+              <>
+                <label className="space-y-1">
+                  Adults
+                  <input
+                    className={fieldStyle}
+                    type="number"
+                    name="adults"
+                    min={1}
+                    max={9}
+                    defaultValue={trip.adults ?? ""}
+                    required
+                  />
+                </label>
+                <label className="space-y-1">
+                  Children
+                  <select
+                    className={fieldStyle}
+                    value={children}
+                    onChange={(event) =>
+                      setChildren(Number(event.currentTarget.value))
+                    }
+                  >
+                    {Array.from({ length: 9 }, (_, count) => (
+                      <option key={count} value={count}>
+                        {count}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {Array.from({ length: children }, (_, index) => (
+                  <label className="space-y-1" key={index}>
+                    Child {index + 1} age
+                    <input
+                      className={fieldStyle}
+                      type="number"
+                      name={`child-${index}`}
+                      min={0}
+                      max={17}
+                      defaultValue={trip.children_ages[index] ?? ""}
+                      required
+                    />
+                  </label>
+                ))}
+              </>
+            )}
+          </div>
+          {editing === "dates" &&
+            trip.search_type === "full_trip" &&
+            (trip.hotel_check_in_date || trip.hotel_check_out_date) && (
+              <p className="text-travel-muted">
+                Saved hotel dates stay {day(trip.hotel_check_in_date)} –{" "}
+                {day(trip.hotel_check_out_date)}.
+              </p>
+            )}
+          {error && (
+            <p role="alert" className="text-travel-warning">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              className={`${actionStyle} bg-travel-accent !text-travel-on-accent hover:!bg-travel-accent-hover`}
+            >
+              Search with changes
+            </button>
+            <button
+              type="button"
+              className={actionStyle}
+              onClick={() =>
+                compact ? dialog.current?.close() : setEditing(null)
+              }
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
   return (
     <section
       aria-label="Trip details"
       className="mb-1.5 w-full text-sm text-travel-muted"
     >
-      {showDetails && (
-        <p className="wrap-break-word">
-          <strong className="font-semibold text-travel-text">{route}</strong>
-          {(hotel || flight || start || end) && ` · ${displayDates}`}
-          {trip.search_type !== "activity_only" && ` · ${party}`}
-          {flight &&
-            trip.is_one_way !== null &&
-            (oneWay ? " · One-way" : " · Round trip")}
-        </p>
-      )}
+      {(showDetails || (expanded && !compact)) && details}
       <div className="flex items-center justify-between gap-2">
         {composerLabel}
         {(flight || hotel) && (
@@ -135,6 +291,8 @@ export default function TripSummary({
             disabled={disabled}
             aria-expanded={expanded}
             aria-controls={controlsId}
+            ref={trigger}
+            aria-haspopup={compact ? "dialog" : undefined}
             onClick={() => {
               setExpanded(!expanded)
               setEditing(null)
@@ -148,142 +306,23 @@ export default function TripSummary({
           </button>
         )}
       </div>
-      {(flight || hotel) && (
-        <div id={controlsId} hidden={!expanded}>
-          <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              disabled={disabled}
-              aria-expanded={editing === "dates"}
-              className={actionStyle}
-              onClick={() => review("dates")}
-            >
-              Change dates
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-expanded={editing === "travelers"}
-              className={actionStyle}
-              onClick={() => review("travelers")}
-            >
-              Edit travelers
-            </button>
-          </div>
-          {editing && !disabled && (
-            <form
-              key={editing}
-              aria-label={
-                editing === "dates" ? "Review dates" : "Review travelers"
-              }
-              onSubmit={submit}
-              className="mt-2 max-h-[45dvh] space-y-2 overflow-y-auto border-t border-travel-border py-2"
-            >
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {editing === "dates" ? (
-                  <>
-                    <label className="space-y-1">
-                      {hotel ? "Check-in" : "Departure"}
-                      <input
-                        className={fieldStyle}
-                        type="date"
-                        name="start"
-                        defaultValue={start}
-                        required
-                      />
-                    </label>
-                    {!oneWay && (
-                      <label className="space-y-1">
-                        {hotel ? "Check-out" : "Return"}
-                        <input
-                          className={fieldStyle}
-                          type="date"
-                          name="end"
-                          defaultValue={end}
-                          required
-                        />
-                      </label>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <label className="space-y-1">
-                      Adults
-                      <input
-                        className={fieldStyle}
-                        type="number"
-                        name="adults"
-                        min={1}
-                        max={9}
-                        defaultValue={trip.adults ?? ""}
-                        required
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      Children
-                      <select
-                        className={fieldStyle}
-                        value={children}
-                        onChange={(event) =>
-                          setChildren(Number(event.currentTarget.value))
-                        }
-                      >
-                        {Array.from({ length: 9 }, (_, count) => (
-                          <option key={count} value={count}>
-                            {count}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {Array.from({ length: children }, (_, index) => (
-                      <label className="space-y-1" key={index}>
-                        Child {index + 1} age
-                        <input
-                          className={fieldStyle}
-                          type="number"
-                          name={`child-${index}`}
-                          min={0}
-                          max={17}
-                          defaultValue={trip.children_ages[index] ?? ""}
-                          required
-                        />
-                      </label>
-                    ))}
-                  </>
-                )}
-              </div>
-              {editing === "dates" &&
-                trip.search_type === "full_trip" &&
-                (trip.hotel_check_in_date || trip.hotel_check_out_date) && (
-                  <p className="text-travel-muted">
-                    Saved hotel dates stay {day(trip.hotel_check_in_date)} –{" "}
-                    {day(trip.hotel_check_out_date)}.
-                  </p>
-                )}
-              {error && (
-                <p role="alert" className="text-travel-warning">
-                  {error}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  className={`${actionStyle} bg-travel-accent-soft`}
-                >
-                  Search with changes
-                </button>
-                <button
-                  type="button"
-                  className={actionStyle}
-                  onClick={() => setEditing(null)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
+      {(flight || hotel) &&
+        (compact ? (
+          <TripDialog
+            dialog={dialog}
+            trigger={trigger}
+            title="Edit trip"
+            onClose={() => {
+              setExpanded(false)
+              setEditing(null)
+            }}
+          >
+            <div className="mb-3 text-travel-muted">{details}</div>
+            {editor}
+          </TripDialog>
+        ) : (
+          <div hidden={!expanded}>{editor}</div>
+        ))}
     </section>
   )
 }

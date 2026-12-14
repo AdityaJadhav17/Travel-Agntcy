@@ -140,7 +140,7 @@ class FlightSearchAgent:
         }
         
         # Try parsing key:value format
-        parts = message.split()
+        parts = message.partition(" timing:")[0].partition(" party:")[0].split()
         for part in parts:
             if ":" in part:
                 key, value = part.split(":", 1)

@@ -14,7 +14,7 @@ const Spinner: React.FC = () => (
   <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-solid border-node-text-primary border-r-transparent"></div>
 )
 
-export interface PolicyDetailsModalProps {
+interface PolicyDetailsModalProps {
   isOpen: boolean
   onClose: () => void
   nodeName: string

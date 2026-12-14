@@ -507,22 +507,23 @@
   }
 
   .travel-ui {
-    --travel-canvas: #171717;
-    --travel-surface: #202020;
-    --travel-raised: #282828;
-    --travel-selected: #343434;
-    --travel-text: #f3f3f3;
-    --travel-muted: #bfbfbf;
-    --travel-accent: #9bcdb3;
-    --travel-accent-hover: #b3dfc6;
-    --travel-accent-soft: #283c31;
-    --travel-on-accent: #19221d;
-    --travel-border: #3c3c3c;
-    --travel-control: #777777;
+    --travel-canvas: #0e1920;
+    --travel-surface: #15242d;
+    --travel-raised: #20333e;
+    --travel-selected: #263f49;
+    --travel-text: #f2f7f7;
+    --travel-muted: #b1c5cd;
+    --travel-accent: #82dec9;
+    --travel-accent-hover: #abefdc;
+    --travel-accent-soft: #1b403f;
+    --travel-on-accent: #10282d;
+    --travel-border: #324853;
+    --travel-control: #708d9b;
     --travel-warning: #f1cf93;
     --travel-warning-border: #a48650;
     --travel-warning-soft: #302817;
 
+    font-family: system-ui, "Segoe UI", sans-serif;
     color: var(--travel-text);
     color-scheme: dark;
     accent-color: var(--travel-accent);
@@ -530,18 +531,18 @@
   }
 
   body[data-theme="light"] .travel-ui {
-    --travel-canvas: #f7f5ef;
+    --travel-canvas: #f7f6f1;
     --travel-surface: #ffffff;
-    --travel-raised: #eeeee6;
-    --travel-selected: #e0e9df;
-    --travel-text: #19221d;
-    --travel-muted: #404e46;
-    --travel-accent: #245b45;
-    --travel-accent-hover: #194734;
-    --travel-accent-soft: #e3eee5;
+    --travel-raised: #e9efed;
+    --travel-selected: #dceee9;
+    --travel-text: #10282d;
+    --travel-muted: #475f65;
+    --travel-accent: #086a60;
+    --travel-accent-hover: #09534e;
+    --travel-accent-soft: #dcf1eb;
     --travel-on-accent: #ffffff;
-    --travel-border: #d5dad0;
-    --travel-control: #7d8a80;
+    --travel-border: #d3dfdc;
+    --travel-control: #748782;
     --travel-warning: #765018;
     --travel-warning-border: #9b753a;
     --travel-warning-soft: #f7edda;

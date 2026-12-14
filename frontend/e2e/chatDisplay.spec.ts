@@ -65,7 +65,7 @@ test("background progress and text remain independent and do not rewrite history
   expect(state.views.get(second.id)?.phase).toBe("pending")
 })
 
-test("stop and replacement reject stale progress, animation, and completion", () => {
+test("stop and replacement reject stale progress and completion", () => {
   const chat = entry(),
     old = tokenFor(chat),
     next = tokenFor(chat)
@@ -92,7 +92,6 @@ test("stop and replacement reject stale progress, animation, and completion", ()
     }),
   ).toBe(state)
   expect(reduce(state, { type: "text", token: old, text: "late" })).toBe(state)
-  expect(reduce(state, { type: "animated", token: old })).toBe(state)
   expect(
     reduce(state, {
       type: "finish",

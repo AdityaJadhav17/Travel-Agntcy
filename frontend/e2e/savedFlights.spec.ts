@@ -113,7 +113,7 @@ test("saved fares stay with their trip through later searches and reload", async
 
   await page.goto("/")
   const trips = page.getByRole("navigation", { name: "Recent trips" })
-  const trip = trips.getByRole("button", { name: "SFO → JFK", exact: true })
+  const trip = trips.getByRole("button", { name: /^SFO → JFK\b/ })
   const entry = page.getByText("Saved flights (1)", { exact: true })
   const saved = page.getByRole("region", { name: "Saved flights" })
 
@@ -167,7 +167,19 @@ test("saved fares stay with their trip through later searches and reload", async
   await expect(snapshot.locator("time")).toHaveAttribute("datetime", checkedAt)
   await snapshot.getByText("Connection details", { exact: true }).click()
   await expect(snapshot.getByText("Outbound · ORD (55m)")).toBeVisible()
-  await snapshot.getByRole("button", { name: "Remove saved option" }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const summary = saved.getByText("Snapshot Air · $413 for 3 · Arrives Mar 5", {
+    exact: true,
+  })
+  await expect(summary).toBeVisible()
+  await expect(snapshot).toBeHidden()
+  await summary.press("Enter")
+  const itinerary = page.getByRole("dialog", { name: "Saved itinerary" })
+  await expect(
+    itinerary.getByText("Return Air", { exact: false }).first(),
+  ).toBeVisible()
+  await itinerary.getByRole("button", { name: "Remove saved option" }).click()
+  await page.setViewportSize({ width: 1280, height: 800 })
   await expect(entry).toHaveCount(0)
   await expect(option).toHaveCount(2)
   await page.reload()

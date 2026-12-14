@@ -34,6 +34,7 @@ from agntcy_app_sdk.factory import AgntcyFactory
 from ioa_observe.sdk.tracing import session_start
 
 from agents.supervisors.travel.graph.graph import TravelGraph
+from agents.supervisors.travel.fare_recheck import router as fare_recheck_router
 from agents.supervisors.travel.graph.progress import progress_sink
 from agents.supervisors.travel.graph import shared
 from agents.supervisors.travel.conversations import ConversationStore, ConversationConflict, ConversationTurns
@@ -76,6 +77,8 @@ app = FastAPI(
     description="AI agent that finds the cheapest flight + hotel combinations for trips",
     version="1.0.0",
 )
+
+app.include_router(fare_recheck_router)
 
 # Authenticated browser calls use the owner cookie; CLI requests use Authorization.
 app.add_middleware(

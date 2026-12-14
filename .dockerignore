@@ -10,6 +10,9 @@
 
 # Ignore IDE/editor files
 .vscode
+.claude
+.codex
+.playwright-cli
 .idea
 *.swp
 *.swo

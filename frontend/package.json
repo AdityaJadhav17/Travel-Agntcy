@@ -13,34 +13,30 @@
     "preview": "vite preview",
     "format": "prettier --write \"src/**/*.{js,jsx,ts,tsx,json,css,md}\"",
     "format:check": "prettier --check \"src/**/*.{js,jsx,ts,tsx,json,css,md}\"",
-    "check": "npm run lint:check && npm run format:check && npm run typecheck && npm run build"
+    "dead-code": "knip",
+    "check:bundle": "vite build --manifest && node scripts/check-bundle.mjs",
+    "check": "npm run lint:check && npm run format:check && npm run typecheck && npm run dead-code && node --test scripts/check-bundle.test.mjs && npm run check:bundle"
   },
   "dependencies": {
-    "@heroicons/react": "^2.2.0",
-    "@radix-ui/react-select": "^2.4.1",
-    "@reactflow/node-resizer": "^2.2.14",
     "@xyflow/react": "^12.12.0",
     "axios": "^1.21.0",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "ldrs": "^1.1.7",
     "lucide-react": "^1.67.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-icons": "^5.7.0",
     "react-markdown": "^10.1.0",
     "tailwind-merge": "^3.7.0",
     "tailwindcss-animate": "^1.0.7",
     "uuid": "^14.0.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.65.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@types/uuid": "^11.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@typescript-eslint/eslint-plugin": "8.73.0",
     "@typescript-eslint/parser": "8.73.0",
@@ -51,6 +47,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.7",
     "globals": "^17.13.0",
+    "knip": "6.56.0",
     "postcss": "^8.5.32",
     "prettier": "^3.9.10",
     "prettier-plugin-tailwindcss": "^0.8.1",
@@ -59,7 +56,7 @@
     "vite": "^8.4.1"
   },
   "overrides": {
-    "minimatch": "11.0.11"
+    "minimatch": "11.0.13"
   },
   "engines": {
     "node": ">=22.18.0"

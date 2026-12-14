@@ -31,7 +31,7 @@ jobs:
       - name: Prepare runner-owned reports
         run: sh scripts/ci/prepare_reports.sh
       - run: docker compose -p travel-ci -f compose.ci.yaml build frontend-checks
-      - name: Lint, formatting, TypeScript and production build
+      - name: Lint, formatting, TypeScript, dead code and production bundle budgets
         run: docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps frontend-checks
       - name: Audit production and development dependencies
         if: ${{ !cancelled() }}
@@ -47,7 +47,7 @@ jobs:
           retention-days: 14
 
   python:
-    name: Python lint and unit tests
+    name: Python lint, unit and integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -62,14 +62,22 @@ jobs:
         run: docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks python -c "import ssl, sys; print(ssl.OPENSSL_VERSION); sys.exit(ssl.OPENSSL_VERSION_INFO < (3, 5))"
       - name: Ruff
         run: docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync ruff check agents common config services scripts tests/travel tests/e2e
+      - name: Dead code and unused imports across Python suites
+        run: |
+          docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync ruff check --isolated --select F tests/integration
+          docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync pytest -q scripts/ci/test_dead_code_policy.py
+          docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync python scripts/ci/check_dead_code.py
       - name: Unit and API regression tests with coverage
         if: ${{ !cancelled() }}
         run: >-
           docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks
           uv run --no-sync pytest tests/travel -q
           --junitxml=/reports/pytest.xml
-          --cov --cov-config=.coveragerc --cov-branch --cov-fail-under=90
+          --cov --cov-config=.coveragerc --cov-branch --cov-report=json:/reports/coverage.json
           --cov-report=term-missing --cov-report=xml:/reports/coverage.xml
+      - name: Enforce overall line, branch and combined coverage
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check_coverage.py .runtime/ci/coverage.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -77,6 +85,7 @@ jobs:
           path: |
             .runtime/ci/pytest.xml
             .runtime/ci/coverage.xml
+            .runtime/ci/coverage.json
           include-hidden-files: true
           retention-days: 14
 
@@ -139,7 +148,7 @@ jobs:
         run: docker compose -p travel-ci -f compose.ci.yaml build python-checks ui e2e
       - name: Start real application services with external provider fixtures
         run: docker compose -p travel-ci -f compose.ci.yaml up -d --no-build --wait --wait-timeout 180 ui
-      - name: Chromium and Firefox journeys
+      - name: Chromium and Firefox journeys, accessibility and visual regression
         run: docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps e2e
       - name: Save a conversation before process restart
         run: docker compose -p travel-ci -f compose.ci.yaml exec -T api uv run --no-sync python scripts/ci/check_persistence.py seed

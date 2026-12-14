@@ -132,12 +132,6 @@ def filter_valid_hotels(
     for hotel in hotels:
         hotel_checkin_datetime = _get_hotel_checkin_datetime(hotel, flight_arrival)
         
-        if hotel_checkin_datetime is None:
-            # If we can't determine check-in time, include it anyway (be permissive)
-            logger.warning(f"Could not determine check-in time for hotel: {hotel.get('name')}, including anyway")
-            valid_hotels.append(hotel)
-            continue
-        
         # Check-in timing rules:
         # 1. If traveler arrives on SAME DAY as check-in date:
         #    - Must arrive after check-in time (e.g., arrive 5 PM, check-in at 3 PM = OK)
@@ -254,7 +248,7 @@ def filter_hotels_by_rating(
     return valid_hotels
 
 
-def _get_hotel_checkin_datetime(hotel: dict, reference_date: datetime) -> Optional[datetime]:
+def _get_hotel_checkin_datetime(hotel: dict, reference_date: datetime) -> datetime:
     """
     Convert hotel check-in date and time into a datetime object.
     
@@ -268,7 +262,7 @@ def _get_hotel_checkin_datetime(hotel: dict, reference_date: datetime) -> Option
         reference_date: Date to use if hotel check_in_date is not available
     
     Returns:
-        datetime for hotel check-in, or None if parsing fails
+        datetime for hotel check-in, using defaults for unparseable values
     """
     # Get check-in date - use hotel's date or flight arrival date
     check_in_date_str = hotel.get("check_in_date", "")

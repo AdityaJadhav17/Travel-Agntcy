@@ -100,6 +100,7 @@ class GraphState(MessagesState):
     search_params: dict = {}
     combined_search_params: TravelSearchArgs | None
     timing_edit: bool
+    retry_flights: bool
     budget_assessment: dict | None = None
     recommendation: dict | None = None
     travel_result: dict | None = None
@@ -231,6 +232,15 @@ class TravelGraph:
         """
         latest = next((m.content for m in reversed(state["messages"]) if m.type == "human"), "")
         saved = state.get("search_params") or {}
+        if isinstance(latest, str) and latest.strip().lower().rstrip("?.!") == "retry flights":
+            if saved.get("search_type") in ("flight_only", "full_trip"):
+                try:
+                    trip = TravelSearchArgs.model_validate(saved)
+                except ValidationError:
+                    pass
+                else:
+                    return {"next_node": NodeStates.TRAVEL_SEARCH, "recommendation": None,
+                            "partial_search": None, "combined_search_params": trip, "retry_flights": True}
         if isinstance(latest, str) and saved.get("search_type") in ("flight_only", "full_trip"):
             try:
                 trip = TravelSearchArgs.model_validate(saved)
@@ -1001,7 +1011,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         if comparison_requested:
             params.search_type = "flight_only"
         saved = state.get("search_params") or {}
-        if not state.get("timing_edit"):
+        if not (state.get("timing_edit") or state.get("retry_flights")):
             params.pending_flight_clock = None
             params = self._apply_explicit_scope(params, str(user_msg.content), saved)
             if (params.flight_timing is None and saved.get("flight_timing")
@@ -1035,8 +1045,8 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
             "flight_only": self._handle_flight_only_search,
             "full_trip": self._handle_full_trip_search,
         }
-        if (state.get("timing_edit") and params.search_type == "full_trip"
-                and params.flight_timing and params.flight_timing.compare_departures):
+        if (params.search_type == "full_trip" and (state.get("retry_flights") or
+                (state.get("timing_edit") and params.flight_timing and params.flight_timing.compare_departures))):
             flight_params = params.model_copy(update={"search_type": "flight_only", "budget_amount": None})
             result = await self._handle_flight_only_search(flight_params, comparison_for_trip=True)
         else:
@@ -1091,9 +1101,6 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
             params.include_activities = False
         elif additions:
             params.include_activities = True
-        elif params.include_activities is None and saved.get("include_activities") is not None:
-            params.include_activities = saved["include_activities"]
-
         positive_text = re.sub(
             r"\b(?:no|without|exclude|excluding|skip|don't include|do not include)\s+(?:any\s+)?"
             r"(?:activities|activity|things to do|flights?|hotels?|accommodation|lodging)"
@@ -1234,6 +1241,8 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
             hotels = await asyncio.wait_for(get_hotels_via_a2a(
                 location, hotel_start, hotel_end, party=params,
             ), timeout=PROVIDER_TIMEOUT_SECONDS)
+            if not hotels:
+                return {"messages": [AIMessage(content=f"I couldn't find any hotels in {location} for those dates. Please try different dates or another location.")]}
             hotels = [hotel for hotel in self._annotate_hotels(hotels, params)
                       if hotel["accommodation_status"] != "contradicted"]
             if not hotels:
@@ -1244,9 +1253,6 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 hotels, summary = filter_quotes(hotels, "hotel", params)
                 if not hotels:
                     return self._quoted_response("Try different dates or revise your quoted-cost budget.", summary)
-            
-            if not hotels:
-                return {"messages": [AIMessage(content=f"I couldn't find any hotels in {location} for those dates. Please try different dates or another location.")]}
 
             hotels = sorted(hotels, key=lambda h: (
                 -(h.get("overall_rating", 0) or h.get("rating", 0) or 0),
@@ -2005,54 +2011,6 @@ List any missing parameters in missing_params field."""
         
         return params
 
-    def _override_search_type_from_keywords(self, params: TravelSearchArgs, user_text: str) -> TravelSearchArgs:
-        """
-        Override search_type based on explicit keywords in user message.
-        
-        This ensures that queries like "round trip flight from X to Y" are treated
-        as flight_only, not full_trip, even if the LLM misclassifies them.
-        
-        Args:
-            params: Extracted travel parameters from LLM
-            user_text: Lowercase user message text
-            
-        Returns:
-            Parameters with corrected search_type if needed
-        """
-        # Keywords that explicitly indicate flight-only searches
-        flight_keywords = ['flight', 'flights', 'fly', 'flying', 'airfare', 'airline']
-        # Keywords that indicate full trip (plan everything)
-        trip_keywords = ['trip', 'vacation', 'travel plan', 'plan a', 'book a trip', 'plan my']
-        # Keywords that indicate hotel-only
-        hotel_keywords = ['hotel', 'hotels', 'stay', 'accommodation', 'lodging', 'where to stay']
-        # Keywords that indicate activity-only
-        activity_keywords = ['things to do', 'activities', 'attractions', 'what to do', 'sightseeing']
-        
-        has_flight_keyword = any(kw in user_text for kw in flight_keywords)
-        has_trip_keyword = any(kw in user_text for kw in trip_keywords)
-        has_hotel_keyword = any(kw in user_text for kw in hotel_keywords)
-        has_activity_keyword = any(kw in user_text for kw in activity_keywords)
-        
-        # If user explicitly says "flight" without mentioning hotel/trip, it's flight-only
-        if has_flight_keyword and not has_hotel_keyword and not has_trip_keyword:
-            if params.search_type == "full_trip":
-                logger.info("Overriding search_type from 'full_trip' to 'flight_only' based on keyword detection")
-                params.search_type = "flight_only"
-        
-        # If user explicitly mentions hotel without flight/trip keywords, it's hotel-only
-        elif has_hotel_keyword and not has_flight_keyword and not has_trip_keyword:
-            if params.search_type != "hotel_only":
-                logger.info("Overriding search_type to 'hotel_only' based on keyword detection")
-                params.search_type = "hotel_only"
-        
-        # If user explicitly asks about things to do/activities
-        elif has_activity_keyword and not has_flight_keyword and not has_hotel_keyword:
-            if params.search_type != "activity_only":
-                logger.info("Overriding search_type to 'activity_only' based on keyword detection")
-                params.search_type = "activity_only"
-        
-        return params
-
     def _validate_dates(self, params: TravelSearchArgs) -> str:
         parsed = {}
         flight_dates_matter = params.search_type in ("flight_only", "full_trip")
@@ -2097,10 +2055,6 @@ List any missing parameters in missing_params field."""
         if flight_dates_matter and start and end:
             if end < start:
                 return "The return or check-out date is before departure. What end date would you prefer?"
-        if (params.search_type == "hotel_only"
-                and parsed.get("hotel_check_in_date") and parsed.get("hotel_check_out_date")
-                and parsed["hotel_check_out_date"] == parsed["hotel_check_in_date"]):
-                return "A hotel stay needs at least one night. What check-out date would you prefer?"
         return ""
 
     def _format_activities_only(self, activities: list, location: str, params: TravelSearchArgs | None = None) -> str:

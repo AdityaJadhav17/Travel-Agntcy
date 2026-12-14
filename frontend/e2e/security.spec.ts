@@ -2,18 +2,28 @@ import { test, expect } from "@playwright/test"
 
 test("local access key unlocks the travel app without being persisted", async ({
   page,
+  browserName,
 }) => {
   let authenticated = false
   let submittedKey = ""
   await page.route("**/api/auth/status", async (route) => {
-    const cookie = route.request().headers().cookie || ""
+    // WebKit adds Cookie after Playwright's interception point.
+    const request = route.request()
+    const hasSession =
+      browserName === "webkit"
+        ? (await page.context().cookies(request.url())).some(
+            (cookie) =>
+              cookie.name === "local_session" &&
+              cookie.value === "fixture" &&
+              cookie.httpOnly,
+          )
+        : (await request.headerValue("cookie"))?.includes(
+            "local_session=fixture",
+          )
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({
-        authenticated:
-          authenticated && cookie.includes("local_session=fixture"),
-      }),
+      body: JSON.stringify({ authenticated: authenticated && !!hasSession }),
     })
   })
   await page.route("**/api/auth/login", async (route) => {

@@ -132,3 +132,128 @@ def test_mixed_request_routes_to_extraction_instead_of_simple_swap():
     state = {"messages": [HumanMessage(content="Keep the flights, change the hotel and dates")]}
     result = asyncio.run(graph._supervisor_node(state))
     assert result["next_node"] == "travel_search"
+
+
+def test_unusable_saved_flight_blocks_hotel_replacement():
+    graph = TravelGraph()
+    *_, saved = scenario()
+    itinerary = saved["flight_itinerary"]
+    for record, reason in [
+        ({}, "recent full-trip"),
+        ({**saved, "flight_itinerary": {**itinerary, "return_flight": None}}, "specific return"),
+        ({**saved, "flight_itinerary": {**itinerary, "currency": "EUR"}}, "USD"),
+        ({**saved, "searched_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()}, "invalid search time"),
+    ]:
+        result = asyncio.run(graph._change_hotel_node({"recommendation": record}))
+        assert reason in result["full_response"]
+
+
+def test_return_comparison_requires_matching_route_and_party():
+    graph = TravelGraph()
+    trip, *_, saved = scenario()
+    messages = [HumanMessage(content="keep the outbound and show me later returns")]
+    for record, updates, reason in [
+        ({}, {}, "round-trip"),
+        (saved, {"origin": "SFO"}, "current dates"),
+        (saved, {"children": 1}, "age"),
+    ]:
+        result = asyncio.run(graph._compare_returns_node(dict(messages=messages, recommendation=record,
+                                                              search_params={**trip.model_dump(), **updates})))
+        assert reason in result["full_response"].lower()
+
+
+def test_return_comparison_refinements_keep_the_outbound(monkeypatch):
+    graph = TravelGraph()
+    trip, flight, _, _, saved = scenario(clarification_question="What local time should I use?")
+    search, _, _ = install(monkeypatch, [flight], [])
+    for request, expected in [("return sometime", "local time"), ("other returns", "Flight fares only"),
+                              ("returns after 8 am", "Flight fares only")]:
+        messages = [HumanMessage(content="keep the outbound and " + request)]
+        result = asyncio.run(graph._compare_returns_node(dict(messages=messages, recommendation=saved,
+                                                              search_params=trip.model_dump())))
+        assert expected in result["full_response"]
+    assert result["search_params"]["clarification_question"] == ""
+    search.return_value = []
+    assert "same outbound" in asyncio.run(graph._compare_returns_node(
+        dict(messages=messages, recommendation=saved, search_params=trip.model_dump())))["full_response"]
+
+
+def test_full_trip_uses_affordable_fallback_with_incomplete_evidence(monkeypatch):
+    from agents.travel.flight_timing import FlightTiming, LocalWindow
+
+    timing = FlightTiming(outbound_departure=LocalWindow(start="09:00", end="11:00"),
+                          outbound_departure_fallback=LocalWindow(start="12:00", end="14:00"))
+    trip, flight, hotel, _, _ = scenario(flight_timing=timing, accommodation_type="hotel", private_room_required=True)
+    alternate = dict(flight, departure_time=trip.start_date + " 12:00", return_lookup_incomplete=True)
+    monkeypatch.setattr("agents.supervisors.travel.graph.graph.get_activities_via_a2a", AsyncMock(side_effect=TimeoutError()))
+    result = asyncio.run(TravelGraph()._complete_full_trip(trip, [dict(flight, price=800), alternate],
+                                                         [hotel], trip.end_date, trip.destination_city))
+    assert result["travel_result"]["total_usd"] == 540
+    for warning in ["room privacy", "accommodation type", "fallback"]:
+        assert warning in result["full_response"]
+
+
+def test_too_late_for_another_return_today():
+    trip, _, _, _, saved = scenario()
+    saved["flight_itinerary"]["return_flight"]["departure_time"] = trip.end_date + " 23:59"
+    result = asyncio.run(TravelGraph()._compare_returns_node({
+        "messages": [HumanMessage(content="keep the outbound and show me later returns")],
+        "recommendation": saved, "search_params": trip.model_dump(),
+    }))
+    assert "local departure time" in result["full_response"]
+
+
+def test_replacement_incompatible_with_arrival_keeps_original(monkeypatch):
+    trip, flight, _, other, saved = scenario()
+    saved["flight_itinerary"]["arrival_time"] = trip.end_date + " 23:00"
+    install(monkeypatch, [flight], [other])
+    assert "earlier recommendation remains saved" in change(saved)["full_response"]
+
+
+def test_legacy_plan_without_dates_keeps_nightly_price_and_activity_count():
+    trip, flight, hotel, _, _ = scenario()
+    trip.start_date = None
+    trip.activity_result_count = 1
+    hotel.pop("total_price")
+    plan = {"flight": flight, "hotel": hotel}
+    message = TravelGraph()._format_travel_plan(plan, trip, [{"name": "Market"}])
+    assert "Market" in message and "$340.00" in message
+
+
+def test_preferred_flight_wins_over_cheaper_fallback():
+    from agents.travel.flight_timing import FlightTiming, LocalWindow
+
+    timing = FlightTiming(outbound_departure=LocalWindow(start="09:00", end="11:00"),
+                          outbound_departure_fallback=LocalWindow(start="12:00", end="14:00"))
+    trip, flight, hotel, _, _ = scenario(flight_timing=timing, include_activities=False)
+    alternate = dict(flight, departure_time=trip.start_date + " 12:00", price=150)
+    result = asyncio.run(TravelGraph()._complete_full_trip(trip, [flight, alternate], [hotel],
+                                                         trip.end_date, trip.destination_city))
+    assert result["travel_result"]["total_usd"] == 540
+
+
+def test_incomplete_legacy_plan_preserves_original_fields():
+    plan = {"hotel": None, "provisional": True}
+    TravelGraph._annotate_selected_hotel(plan)
+    assert plan == {"hotel": None, "provisional": True}
+
+
+def test_unknown_start_date_does_not_imply_overnight_arrival(monkeypatch):
+    trip, flight, _, _, _ = scenario()
+    trip.start_date = "unknown"
+    _, hotels, _ = install(monkeypatch, [flight], [])
+    result = asyncio.run(TravelGraph()._handle_full_trip_search(trip))
+    hotels.assert_awaited_once()
+    assert result["travel_result"]["kind"] == "flight_only"
+
+
+def test_provisional_plan_without_timing_copy_still_warns_about_privacy(monkeypatch):
+    trip, flight, hotel, _, _ = scenario(private_room_required=True, include_activities=False)
+    plan = find_cheapest_plan([flight], [hotel], private_room_required=True)
+    plan["timing_assessment"].pop("timing_message")
+    monkeypatch.setattr("agents.supervisors.travel.graph.graph.find_cheapest_plan", lambda *args, **kwargs: plan)
+    response = asyncio.run(TravelGraph()._complete_full_trip(
+        trip, [flight], [hotel], trip.end_date, trip.destination_city,
+    ))
+    assert "did not confirm room privacy" in response["full_response"]
+    assert "None" not in response["full_response"]

@@ -485,7 +485,9 @@ async def find_best_travel_plan(
         
         # Find cheapest valid combination
         plan = find_cheapest_plan(
-            flights, hotels, check_in_date=start_date, check_out_date=end_date,
+            [f for f in flights if f.get("currency", "USD") == "USD"],
+            [h for h in hotels if h.get("currency", "USD") == "USD"],
+            check_in_date=start_date, check_out_date=end_date,
         )
         
         if not plan:

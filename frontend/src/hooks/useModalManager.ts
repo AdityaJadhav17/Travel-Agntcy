@@ -7,13 +7,13 @@ import { useState, useCallback } from "react"
 
 export type ModalType = "identity" | "badge" | "policy" | null
 
-export interface ModalState {
+interface ModalState {
   activeModal: ModalType
   activeNodeData: any
   modalPosition: { x: number; y: number }
 }
 
-export interface ModalActions {
+interface ModalActions {
   handleOpenIdentityModal: (
     nodeData: any,
     position: { x: number; y: number },

@@ -7,7 +7,7 @@ import type {
 } from "../utils/travelStream"
 import type { ChatRequestToken } from "./chatRequests"
 
-export interface ConversationMessage {
+interface ConversationMessage {
   role: "user" | "assistant"
   content: string
   budget_assessment?: BudgetAssessment | null
@@ -40,7 +40,6 @@ export type ChatView =
       outboundPreview?: OutboundPreviewFlight[] | null
       verifiedFlightPreview?: VerifiedFlightPreview | null
       text: string
-      animate: boolean
     }
   | { phase: "deleting"; previous: SettledView }
 
@@ -66,7 +65,6 @@ export type ChatDisplayEvent =
     }
   | { type: "partial"; token: ChatRequestToken; result: TravelResult | null }
   | { type: "text"; token: ChatRequestToken; text: string }
-  | { type: "animated"; token: ChatRequestToken }
   | {
       type: "finish"
       token: ChatRequestToken
@@ -96,7 +94,6 @@ export function chatDisplayReducer(
       status: "Starting search",
       partial: null,
       text: "",
-      animate: true,
     })
     history = [event.entry, ...history.filter((chat) => chat.id !== chatId)]
   } else if (event.type === "delete-start") {
@@ -151,9 +148,6 @@ export function chatDisplayReducer(
         break
       case "text":
         views.set(chatId, { ...view, text: view.text + event.text })
-        break
-      case "animated":
-        views.set(chatId, { ...view, animate: false })
         break
       case "interrupt":
         views.set(chatId, { phase: "interrupted" })

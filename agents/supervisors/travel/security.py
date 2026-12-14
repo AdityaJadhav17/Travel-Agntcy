@@ -86,10 +86,7 @@ def valid_cookie(value: str | None, secret: str | None, now: int | None = None) 
 def _cookie_from_header(scope: Scope) -> str | None:
     for key, value in scope.get("headers", []):
         if key.lower() == b"cookie":
-            try:
-                parts = value.decode("latin-1").split(";")
-            except UnicodeDecodeError:
-                return None
+            parts = value.decode("latin-1").split(";")
             for part in parts:
                 name, separator, item = part.strip().partition("=")
                 if separator and name == COOKIE_NAME:
@@ -209,7 +206,7 @@ class TravelSecurityMiddleware:
             return
 
         path, method = scope.get("path", ""), scope.get("method", "GET").upper()
-        prompt = (method == "POST" and path in {"/agent/prompt", "/agent/prompt/stream"})
+        prompt = (method == "POST" and path in {"/agent/prompt", "/agent/prompt/stream", "/flights/recheck"})
         conversation_delete = method == "DELETE" and path.startswith("/conversations/")
         login = method == "POST" and path == "/auth/login"
         logout = method == "POST" and path == "/auth/logout"

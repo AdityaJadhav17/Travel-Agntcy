@@ -291,3 +291,19 @@ def test_connection_limit_validation(monkeypatch, value):
 def test_connection_limit_range(monkeypatch, value):
     monkeypatch.setenv("TRAVEL_PROVIDER_CONCURRENCY", value)
     assert pool.provider_concurrency_limit() == int(value)
+
+
+def test_replaced_client_closes_once_after_nested_owner(monkeypatch):
+    original, replacement = Client(), Client()
+    clients = iter([original, replacement])
+    monkeypatch.setattr(pool, "_new_client", lambda: next(clients))
+
+    async def run():
+        async with pool.provider_http_lifespan() as first:
+            await first.aclose()
+            async with pool.provider_http_lifespan() as second:
+                assert second is replacement
+            assert not second.is_closed
+
+    asyncio.run(run())
+    assert original.closed == replacement.closed == 1

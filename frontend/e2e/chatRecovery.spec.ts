@@ -243,7 +243,7 @@ test("reload exposes recovery without auto-starting, and replays the saved reque
     ).toEqual(["user", "assistant"])
     expect(history[0].pendingRequest).toBeUndefined()
     await page.reload()
-    await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+    await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
     await expect(
       page.getByRole("button", { name: "Retry search", exact: true }),
     ).toHaveCount(0)
@@ -410,14 +410,14 @@ test("recent trips show saved routes and group longer history by calendar day", 
   await page.goto("/")
 
   const recent = page.getByRole("navigation", { name: "Recent trips" })
-  const route = recent.getByRole("button", { name: "DFW → JFK", exact: true })
+  const route = recent.getByRole("button", { name: /^DFW → JFK\b/ })
   await expect(
     recent
       .getByRole("region", { name: "Today" })
-      .getByRole("button", { name: "DFW → JFK", exact: true }),
+      .getByRole("button", { name: /^DFW → JFK\b/ }),
   ).toBeVisible()
-  await expect(route).toHaveAccessibleDescription(
-    "Mar 1, 2027 Flights · One-way",
+  await expect(route).toHaveAccessibleName(
+    "DFW → JFK Mar 1, 2027 Flights · One-way",
   )
   for (const [group, index] of [
     ["Yesterday", 1],

@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "scripts/traveler-study.mjs",
+    "scripts/audit-dependencies.mjs",
+    "scripts/*.test.mjs"
+  ],
+  "project": ["src/**/*.{ts,tsx,js,jsx,css}", "scripts/**/*.mjs", "e2e/**/*.ts"]
+}

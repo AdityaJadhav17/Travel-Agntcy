@@ -402,3 +402,31 @@ def test_date_comparison_rejects_invalid_saved_return_without_provider_calls(mon
     result = asyncio.run(TravelGraph()._compare_dates_node({"search_params": params.model_dump()}))
     assert "return date must be after departure" in result["full_response"]
     search.assert_not_awaited()
+
+
+def test_one_way_saved_fare_and_corrupt_snapshots():
+    params = trip(search_type="flight_only", is_one_way=True, budget_amount=None)
+    flight, _ = quotes(params)
+    flight.update(stops=0, departure_time=params.start_date + " 08:00")
+    assert capture_flight_recommendation([{**flight, "airline": "x"*161}], params) is None
+    saved = capture_flight_recommendation([flight], params)
+    explanation = explain_recommendation(saved)
+    assert "one-way" in explanation and "- Return:" not in explanation
+    for corrupt in ["bad", {"version": 3, "kind": "flight_only"}]:
+        assert "Please search again" in explain_recommendation(corrupt)
+
+
+def test_verified_stay_explains_selection():
+    saved = snapshot()
+    saved.update(timing_status="compatible", accommodation_status="matched")
+    assert "lowest combined price" in explain_recommendation(saved)
+
+
+def test_date_comparison_warns_on_partial_return():
+    from agents.supervisors.travel.graph.travel_results import date_comparison_result, PARTIAL_RETURN_NOTICE
+
+    params = trip(search_type="flight_only")
+    flight, _ = quotes(params)
+    flight.update(return_lookup_incomplete=True, departure_time=params.start_date + " 08:00", stops=0)
+    result = date_comparison_result(params, [(params.start_date, params.end_date, flight, 240)])
+    assert PARTIAL_RETURN_NOTICE in str(result)

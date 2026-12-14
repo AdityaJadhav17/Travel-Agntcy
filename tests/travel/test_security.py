@@ -1,6 +1,9 @@
 """Focused auth and abuse-control tests over a tiny ASGI app."""
 
 import asyncio
+import sqlite3
+
+import pytest
 import contextlib
 from contextlib import contextmanager
 import hashlib
@@ -71,6 +74,7 @@ def make_app(monkeypatch, tmp_path, **env):
         clear_auth_cookie(response, settings)
         return response
 
+    @app.post("/flights/recheck")
     @app.post("/agent/prompt")
     async def prompt():
         app.state.calls += 1
@@ -104,6 +108,18 @@ def test_unauthorized_and_malformed_authorization_never_call_handler(monkeypatch
         assert client.post("/agent/prompt", json={}, headers={b"Authorization": b"Bearer \xff"}).status_code == 401
         assert client.post("/agent/prompt", json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert app.state.calls == 0
+
+
+def test_fare_checks_share_prompt_access_origin_and_quota(monkeypatch, tmp_path):
+    app = make_app(monkeypatch, tmp_path, TRAVEL_PROMPT_DAILY_QUOTA="1")
+    with TestClient(app) as client:
+        assert client.post("/flights/recheck", json={}).status_code == 401
+        login = client.post("/auth/login", json={"access_key": "local-app-secret"}, headers={"Origin": ORIGIN})
+        assert login.status_code == 200
+        assert client.post("/flights/recheck", json={}, headers={"Origin": "https://example.com"}).status_code == 403
+        assert client.post("/flights/recheck", json={}, headers={"Origin": ORIGIN}).status_code == 200
+        assert client.post("/agent/prompt", json={}, headers={"Origin": ORIGIN}).status_code == 429
+    assert app.state.calls == 1
 
 
 def test_cookie_login_origin_checks_expiry_and_logout(monkeypatch, tmp_path):
@@ -148,7 +164,7 @@ def test_cross_site_cookie_and_bearer_originless_rules(monkeypatch, tmp_path):
         assert client.post("/agent/prompt", json={}).status_code == 403
         assert client.post("/agent/prompt", json={}, headers={"Origin": ORIGIN}).status_code == 200
         assert client.post("/agent/prompt", json={}, headers={"Authorization": "Bearer local-app-secret"}).status_code == 200
-        assert client.post("/agent/prompt", data="{}", headers={"Origin": ORIGIN}).status_code == 403
+        assert client.post("/agent/prompt", content="{}", headers={"Origin": ORIGIN}).status_code == 403
     assert app.state.calls == 2
 
 
@@ -271,3 +287,81 @@ def test_concurrent_stream_holds_slot_until_canceled(monkeypatch, tmp_path):
 
     asyncio.run(exercise())
 
+
+
+@pytest.mark.parametrize(("name", "value", "reason"), [
+    ("TRAVEL_SECURITY_ENABLED", "sometimes", "true or false"),
+    ("TRAVEL_PROMPT_DAILY_QUOTA", "none", "integer"),
+    ("TRAVEL_ACTIVE_PROMPTS", "0", "between"),
+    ("TRAVEL_ALLOWED_ORIGINS", ORIGIN + ",*", "explicit origins"),
+])
+def test_invalid_settings_fail_at_startup(monkeypatch, tmp_path, name, value, reason):
+    with pytest.raises(ValueError, match=reason):
+        make_app(monkeypatch, tmp_path, **{name: value})
+
+
+def test_cookie_selection_logout_and_request_limits(monkeypatch, tmp_path):
+    app = make_app(monkeypatch, tmp_path, TRAVEL_PROMPT_RATE_PER_MINUTE="1")
+    with TestClient(app) as client:
+        for cookie in ["other=1", "travel_owner=bad"]:
+            assert client.post("/agent/prompt", json={}, headers={"Cookie": cookie}).status_code == 401
+        assert client.post("/auth/logout").status_code == 403
+        assert client.post("/auth/login", headers={"Origin": ORIGIN}, json={"access_key": "a"*65536}).status_code == 413
+        token = issue_cookie("local-app-secret")
+        headers = {"Origin": ORIGIN, "Cookie": f"other=x; travel_owner={token}"}
+        assert client.post("/agent/prompt", json={}, headers=headers).status_code == 200
+        response = client.post("/agent/prompt", json={}, headers=headers)
+        assert response.status_code == 429
+        assert response.headers["retry-after"] == "60"
+        assert app.state.calls == 1
+
+
+def test_rate_windows_and_bounded_peer_history(monkeypatch, tmp_path):
+    app = make_app(monkeypatch, tmp_path, TRAVEL_PROMPT_RATE_PER_MINUTE="1")
+    gate = TravelSecurityMiddleware(app)
+    now = 0
+    monkeypatch.setattr("agents.supervisors.travel.security.time.monotonic", lambda: now)
+    assert not gate._prompt_limited()
+    assert not any(gate._login_limited("first") for _ in range(5))
+    now = 60
+    assert not gate._prompt_limited()
+    assert gate._login_limited("first")
+    now = 300
+    assert not gate._login_limited("first")
+    for peer in range(1024):
+        assert not gate._login_limited(str(peer))
+    assert len(gate._login_attempts) == 1024
+    assert "first" not in gate._login_attempts
+
+
+def test_request_failures_release_capacity(monkeypatch, tmp_path):
+    app = make_app(monkeypatch, tmp_path, TRAVEL_ACTIVE_PROMPTS="1")
+    headers = {"Origin": ORIGIN, "Authorization": "Bearer local-app-secret"}
+
+    def unavailable(self):
+        raise sqlite3.OperationalError("locked")
+
+    with TestClient(app, headers=headers) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(TravelSecurityMiddleware, "_buffer_request", AsyncMock(side_effect=asyncio.TimeoutError))
+            for path in ["/agent/prompt", "/auth/login"]:
+                assert client.post(path, json={}).status_code == 408
+        with monkeypatch.context() as patch:
+            patch.setattr(TravelSecurityMiddleware, "_take_daily_quota", unavailable)
+            assert client.post("/agent/prompt", json={}).status_code == 503
+        assert app.state.calls == 0
+        assert client.post("/agent/prompt", json={}).status_code == 200
+
+
+def test_chunked_request_replay_and_disconnect():
+    async def exercise():
+        first = {"type": "http.request", "body": b"abc", "more_body": True}
+        end = {"type": "http.request", "body": b"d", "more_body": False}
+        disconnect = {"type": "http.disconnect"}
+        for last, expected in [(end, {**end, "body": b"abcd"}), (disconnect, disconnect)]:
+            receive = AsyncMock(side_effect=[first, last, disconnect])
+            replay = await TravelSecurityMiddleware._buffer_request(receive, 4)
+            assert await replay() == expected
+            assert await replay() == disconnect
+
+    asyncio.run(exercise())

@@ -1,9 +1,7 @@
 # Copyright AGNTCY Contributors (https://github.com/agntcy)
 # SPDX-License-Identifier: Apache-2.0
 
-import json
 import logging
-from pathlib import Path
 import pytest
 
 logger = logging.getLogger(__name__)

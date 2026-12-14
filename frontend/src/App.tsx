@@ -4,20 +4,20 @@
  **/
 
 import React, {
+  lazy,
+  Suspense,
   useState,
   useEffect,
   useRef,
-  useCallback,
   useMemo,
   useReducer,
   useLayoutEffect,
   useSyncExternalStore,
 } from "react"
-import { LOCAL_STORAGE_KEY } from "@/components/Chat/Messages"
 import { logger } from "@/utils/logger"
 import Navigation from "@/components/Navigation/Navigation"
-import MainArea from "@/components/MainArea/MainArea"
 import { useAgentAPI, type ApiResponse } from "@/hooks/useAgentAPI"
+import TripWelcome from "@/components/Chat/TripWelcome"
 import ChatArea from "@/components/Chat/ChatArea"
 import {
   SavedFlightsProvider,
@@ -26,8 +26,6 @@ import {
 import { clearSavedFlights } from "@/stores/savedFlights"
 import Sidebar from "@/components/Sidebar/Sidebar"
 import { ThemeProvider } from "@/contexts/ThemeContext"
-import { Message } from "./types/message"
-import { PATTERNS } from "@/utils/patternUtils"
 import TravelResponseCard from "@/components/Chat/TravelResponseCard"
 import StructuredTravelResultCard from "@/components/Chat/StructuredTravelResultCard"
 import OutboundPreviewCard from "@/components/Chat/OutboundPreviewCard"
@@ -54,9 +52,8 @@ import {
   startTravelMeasurement,
 } from "@/utils/travelLatency"
 
-export type { ChatHistoryItem } from "@/stores/chatDisplay"
+const MainArea = lazy(() => import("@/components/MainArea/MainArea"))
 const CHAT_HISTORY_KEY = "travel_chat_history"
-const ignoreAnimationReply = () => {}
 const emptyMessages: ChatHistoryItem["messages"] = []
 
 function useTripDetails(messages: ChatHistoryItem["messages"]) {
@@ -98,7 +95,7 @@ async function persistBrowserState(key: string, value: unknown) {
   localStorage.setItem(key, JSON.stringify(value))
 }
 
-const mobileLayoutQuery = "(width < 768px)"
+const mobileLayoutQuery = "(width < 768px), (height < 540px)"
 const isMobileLayout = () => window.matchMedia(mobileLayoutQuery).matches
 
 function subscribeToMobileLayout(onChange: () => void) {
@@ -121,7 +118,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
   } | null>(null)
   const latencyMeasurementsByToken = useRef(new Map<ChatRequestToken, string>())
   const [historyError, setHistoryError] = useState("")
-  const selectedPattern = PATTERNS.TRAVEL_SEARCH
   const isMobile = useSyncExternalStore(subscribeToMobileLayout, isMobileLayout)
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
@@ -158,7 +154,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
   const { tripContext, latestResultIndex } =
     useTripDetails(conversationMessages)
   const isAgentLoading = view.phase === "pending"
-  const aiReplied = view.phase === "succeeded" || view.phase === "failed"
   const partialResult = view.phase === "pending" ? view.partial : null
   const outboundPreview = view.phase === "pending" ? view.outboundPreview : null
   const verifiedFlight =
@@ -168,7 +163,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       ? view.status
       : "Thinking"
   const streamText = view.phase === "pending" ? view.text : ""
-  const animationToken = view.phase === "pending" ? view.token : null
+  const pendingToken = view.phase === "pending" ? view.token : null
 
   useLayoutEffect(() => {
     const attempt = latencyAttempt.current
@@ -177,7 +172,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       !attempt ||
       !attempt.renderEligible ||
       currentChatId !== attempt.chatId ||
-      animationToken !== attempt.token ||
+      pendingToken !== attempt.token ||
       document.visibilityState !== "visible"
     )
       return
@@ -196,7 +191,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       cancelAnimationFrame(firstFrame)
       if (secondFrame) cancelAnimationFrame(secondFrame)
     }
-  }, [animationToken, currentChatId, outboundPreview])
+  }, [pendingToken, currentChatId, outboundPreview])
 
   useLayoutEffect(() => {
     const attempt = latencyAttempt.current
@@ -287,14 +282,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       pendingMeasurements.clear()
     }
   }, [])
-  const setButtonClicked = useCallback(
-    (clicked: boolean) => {
-      if (!clicked && animationToken)
-        dispatch({ type: "animated", token: animationToken })
-    },
-    [animationToken],
-  )
-
   const conversationScrollRef = useRef<HTMLDivElement>(null)
   const followConversationRef = useRef(true)
   const latestResultRef = useRef<HTMLDivElement>(null)
@@ -332,18 +319,18 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     const scroller = conversationScrollRef.current
     // Explicit navigation and Send reveal the latest turn. Stream updates
     // follow that turn only while the reader stays near the bottom.
-    if (scroller && (switchedChat || animationToken)) {
+    if (scroller && (switchedChat || pendingToken)) {
       followConversationRef.current = true
       const heading = latestResultRef.current?.querySelector(
         "[data-trip-result-heading]",
       )
-      if (switchedChat && !animationToken && heading) {
+      if (switchedChat && !pendingToken && heading) {
         heading.scrollIntoView({ block: "start" })
       } else {
         scroller.scrollTop = scroller.scrollHeight
       }
     }
-  }, [currentChatId, animationToken])
+  }, [currentChatId, pendingToken])
 
   useLayoutEffect(() => {
     const scroller = conversationScrollRef.current
@@ -358,30 +345,14 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     verifiedFlight,
   ])
 
-  useEffect(() => {
+  // Commit the completed turn before a traveler can reload the visible result.
+  useLayoutEffect(() => {
     void persistBrowserState(CHAT_HISTORY_KEY, chatHistory).catch(() => {
       setHistoryError(
         "Browser storage is full or unavailable. Chat history may not survive a reload.",
       )
     })
   }, [chatHistory])
-
-  // Retained only for the compatibility composer path.
-  const [messages, setMessages] = useState<Message[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "[]")
-      return Array.isArray(saved) ? saved : []
-    } catch {
-      return []
-    }
-  })
-  useEffect(() => {
-    void persistBrowserState(LOCAL_STORAGE_KEY, messages).catch(() => {
-      setHistoryError(
-        "Browser storage is full or unavailable. Chat history may not survive a reload.",
-      )
-    })
-  }, [messages])
 
   const handleUserInput = async (query: string, recover = false) => {
     if (!query.trim()) return
@@ -426,7 +397,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     try {
       response = await streamMessage(
         query,
-        selectedPattern,
         conversationId,
         (event) => {
           if (!requests.current.isCurrent(token)) return
@@ -514,7 +484,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     if (latencyAttempt.current) invalidateAttemptRender(latencyAttempt.current)
     activeChatRef.current = null
     setHistoryError("")
-    setMessages([])
     setCurrentChatId(null)
   }
   const handleNewChat = () => {
@@ -571,13 +540,9 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
         sidebarToggle={sidebarToggle}
         onLogout={onLogout}
         agentGraph={
-          <MainArea
-            pattern={selectedPattern}
-            buttonClicked={false}
-            setButtonClicked={setButtonClicked}
-            aiReplied={aiReplied}
-            setAiReplied={ignoreAnimationReply}
-          />
+          <Suspense fallback={<p role="status">Loading agent graph…</p>}>
+            <MainArea />
+          </Suspense>
         }
       />
       <div className="relative flex flex-1 overflow-hidden">
@@ -596,9 +561,8 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
           />
         )}
         <SavedFlightsProvider tripId={currentChatId}>
-          <div
-            className={`flex min-w-0 flex-1 flex-col bg-travel-canvas ${showWelcome ? "overflow-y-auto" : ""}`}
-          >
+          <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-travel-canvas">
+            {!showWelcome && <h1 className="sr-only">Trip planner</h1>}
             {historyError && (
               <p
                 role="status"
@@ -608,15 +572,15 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
               </p>
             )}
             {/* Main content area - scrollable */}
-            <SavedFlightsPanel />
+            <SavedFlightsPanel compact={isMobile} />
             <div
               ref={conversationScrollRef}
               role="region"
               aria-label="Conversation"
               className={
                 showWelcome
-                  ? "mt-auto flex-none"
-                  : "relative flex-1 overflow-y-auto"
+                  ? "mt-auto flex-none max-sm:flex max-sm:grow max-sm:items-end"
+                  : "relative min-h-24 flex-1 overflow-y-auto"
               }
               onScroll={(event) => {
                 const { scrollHeight, scrollTop, clientHeight } =
@@ -626,12 +590,8 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
               }}
             >
               {showWelcome && (
-                <div className="mx-auto w-full max-w-[928px] px-4 pt-6 sm:px-6">
-                  <div className="flex flex-wrap items-center justify-between gap-x-3">
-                    <h1 className="text-2xl font-semibold tracking-tight text-travel-text sm:text-3xl">
-                      Plan a trip
-                    </h1>
-                  </div>
+                <div className="@container mx-auto w-full max-w-[840px] px-4 pt-4 sm:px-6">
+                  <TripWelcome />
                 </div>
               )}
               {conversationMessages.length > 0 && (
@@ -658,6 +618,13 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                             content={msg.content}
                             budget={msg.budget_assessment}
                             travelResult={msg.travel_result}
+                            onRetryFlights={
+                              index === conversationMessages.length - 1 &&
+                              view.phase !== "pending" &&
+                              view.phase !== "deleting"
+                                ? () => void handleUserInput("Retry flights")
+                                : undefined
+                            }
                           />
                           {index === conversationMessages.length - 1 &&
                             view.phase !== "deleting" && (
@@ -732,32 +699,23 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
             </div>
 
             <div
-              className={`mx-auto flex w-full max-w-[928px] flex-none flex-col items-center justify-end bg-travel-canvas px-4 pt-1 pb-2 sm:px-6 sm:pb-4 ${showWelcome ? "sm:mb-auto" : ""}`}
+              className={`mx-auto flex w-full flex-none flex-col items-center justify-end bg-travel-canvas px-4 pt-1 pb-2 sm:px-6 sm:pb-4 ${showWelcome ? "max-w-[840px] max-sm:grow sm:mb-auto" : "max-w-[928px]"}`}
             >
               <ChatArea
                 content={drafts.get(currentChatId) || ""}
                 setContent={(value) => updateDraft(currentChatId, value)}
-                setMessages={setMessages}
-                setButtonClicked={setButtonClicked}
-                setAiReplied={ignoreAnimationReply}
-                isBottomLayout={true}
+                compact={isMobile}
                 showTravelStarters={showWelcome}
                 trip={tripContext}
                 tripEditorKey={`${currentChatId}-${conversationMessages.length}-${view.phase}`}
                 showTripDetails={
-                  !latestResultKey || visibleHeading !== latestResultKey
+                  !latestResultKey ||
+                  (!isMobile && visibleHeading !== latestResultKey)
                 }
                 onTripSearch={(prompt) => {
                   if (activeChatRef.current === currentChatId)
                     void handleUserInput(prompt)
                 }}
-                showCoffeePrompts={false}
-                showLogisticsPrompts={false}
-                showProgressTracker={false}
-                showAuctionStreaming={false}
-                onStreamComplete={() => {}}
-                onSenderHighlight={() => {}}
-                pattern={selectedPattern}
                 onUserInput={(query) => {
                   const chatId = activeChatRef.current
                   if (
@@ -770,19 +728,11 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                   void handleUserInput(query)
                   return true
                 }}
-                onClearConversation={handleClearConversation}
-                executionKey=""
                 isAgentLoading={isAgentLoading || view.phase === "deleting"}
                 onStop={isAgentLoading ? handleStop : undefined}
-                apiError={view.phase === "failed"}
-                auctionState={{
-                  events: [],
-                  status: "idle",
-                  error: null,
-                }}
               />
             </div>
-          </div>
+          </main>
         </SavedFlightsProvider>
       </div>
     </div>

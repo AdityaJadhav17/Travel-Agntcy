@@ -190,18 +190,22 @@ test("theme switch recolors the actual trip and the compact editor stays usable"
   const results = page.getByRole("region", { name: "Travel results" })
   const card = results.getByRole("article").first()
   const app = page.locator(".travel-ui").first()
-  await expect(app).toHaveCSS("background-color", "rgb(23, 23, 23)")
-  await expect(card).toHaveCSS("background-color", "rgb(32, 32, 32)")
+  await expect(app).toHaveCSS("background-color", "rgb(14, 25, 32)")
+  await expect(card).toHaveCSS("background-color", "rgb(21, 36, 45)")
   await page.getByRole("button", { name: "Switch to light mode" }).click()
-  await expect(app).toHaveCSS("background-color", "rgb(247, 245, 239)")
+  await expect(app).toHaveCSS("background-color", "rgb(247, 246, 241)")
   await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)")
   const summary = page.getByRole("region", { name: "Trip details" })
+  const routeSummary = summary.locator("strong")
+  await expect(routeSummary).toBeHidden()
   await expect(
     summary.getByRole("button", { name: "Change dates" }),
   ).toBeHidden()
   await summary.getByRole("button", { name: "Edit trip" }).press("Enter")
-  await summary.getByRole("button", { name: "Change dates" }).click()
-  await expect(summary.getByLabel("Departure")).toHaveCSS(
+  const editor = page.getByRole("dialog", { name: "Edit trip" })
+  await expect(editor.locator("strong")).toBeVisible()
+  await editor.getByRole("button", { name: "Change dates" }).click()
+  await expect(editor.getByLabel("Departure")).toHaveCSS(
     "color-scheme",
     "light",
   )
@@ -457,7 +461,13 @@ test("narrow search acknowledges Send immediately and keeps Stop fixed through p
   await send.click()
   const status = page.getByRole("status")
   await expect(status).toHaveText("Thinking")
-  await expect(status.locator("span")).toHaveCSS("animation-name", "none")
+  const progress = status.locator("span")
+  await expect(progress).toHaveCSS("animation-name", "none")
+  expect(
+    await progress.evaluate(
+      (el) => getComputedStyle(el, "::before").animationName,
+    ),
+  ).toBe("none")
   await expect(status).toBeInViewport()
   await page.getByRole("button", { name: "Help", exact: true }).click()
   const showGraph = page.getByRole("button", { name: "Show agent graph" })
@@ -521,7 +531,7 @@ test("unfinished drafts stay with their trip when switching and starting over", 
   await newTrip.click()
   await expect(input).toBeEmpty()
   await input.fill("A hotel in Boston")
-  await page.getByRole("button", { name: "SFO → BOS", exact: true }).click()
+  await page.getByRole("button", { name: /^SFO → BOS\b/ }).click()
   await expect(input).toHaveValue("Change only the return flight")
   await newTrip.click()
   await expect(input).toBeEmpty()
@@ -882,7 +892,7 @@ test("flight sort and nonstop filter act locally and keep search actions separat
   })
   await nonstop.check()
   await expect(choices).toHaveCount(1)
-  await page.getByRole("button", { name: "SFO → BOS", exact: true }).click()
+  await page.getByRole("button", { name: /^SFO → BOS\b/ }).click()
   await expect(nonstop).not.toBeChecked()
   await expect(choices).toHaveCount(2)
 })
@@ -918,11 +928,11 @@ test("same-fare comparison uses dated arrivals and explains matching return time
       "Same fare · Outbound arrives 1h 25m earlier · Same return times",
     ),
   ).toBeVisible()
-  await results.getByLabel("Nonstop both ways").check()
+  await results.getByLabel("Nonstop both ways (0)", { exact: true }).check()
   await expect(results.getByRole("status")).toHaveText(
-    "No options in these results are nonstop both ways.",
+    "All 2 confirmed round trips have a stop on at least one leg.",
   )
-  await results.getByRole("button", { name: "Clear filter" }).click()
+  await results.getByRole("button", { name: "Show flights with stops" }).click()
   await expect(results.getByRole("article")).toHaveCount(2)
 })
 
@@ -1084,7 +1094,7 @@ test("a stream that finishes in a background chat never gets render timings on r
   expect(entry.finalResponseRenderedMs).toBeUndefined()
   expect(entry.renderExcluded).toBe(true)
 
-  await page.getByRole("button", { name: "SFO → BOS", exact: true }).click()
+  await page.getByRole("button", { name: /^SFO → BOS\b/ }).click()
   await expect(
     page.getByText("Background flight done.", { exact: true }),
   ).toBeHidden()
@@ -1155,4 +1165,91 @@ test("measurements stay in memory, omit prompt data, and do not reappear after r
   await expect
     .poll(async () => (await measurements(page))?.length ?? null)
     .toBe(0)
+})
+
+test("saved flights and trip edits remain usable on short screens", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await controlledTimingStream(page)
+  await page.goto("/")
+  await submit(page)
+  await emit(page, {
+    type: "done",
+    result: { response: "Flight options", travel_result: flightResult },
+  })
+  await expect(page.getByRole("main")).toHaveCount(1)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
+  await page.getByRole("button", { name: "Save option", exact: true }).click()
+  const edit = page.getByRole("button", { name: "Edit trip" })
+  const editor = page.getByRole("dialog", { name: "Edit trip" })
+  const draft = page.getByRole("textbox")
+  await draft.fill("Prefer a morning departure")
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [667, 375],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page
+      .getByRole("region", { name: "Saved flights" })
+      .getByRole("button")
+      .first()
+      .click()
+    await expect(
+      page.getByRole("dialog", { name: "Saved itinerary" }),
+    ).toBeVisible()
+    await page.keyboard.press("Escape")
+    await edit.click()
+    await editor.getByRole("button", { name: "Change dates" }).click()
+    await expect(editor.getByLabel("Return")).toBeVisible()
+    expect(
+      await editor.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true)
+    await editor.getByRole("button", { name: "Search with changes" }).click()
+    await expect(editor.getByRole("alert")).toContainText("different date")
+    await editor.getByRole("button", { name: "Cancel" }).click()
+    await expect(edit).toBeFocused()
+    await edit.click()
+    await editor.getByRole("button", { name: "Edit travelers" }).click()
+    await editor.getByLabel("Children").selectOption("8")
+    await editor.getByLabel("Child 8 age").fill("7")
+    await page.keyboard.press("Escape")
+    await expect(edit).toBeFocused()
+    await expect(draft).toHaveValue("Prefer a morning departure")
+    expect(
+      await page
+        .getByRole("region", { name: "Conversation" })
+        .evaluate((el) => el.clientHeight),
+    ).toBeGreaterThanOrEqual(96)
+  }
+})
+
+test("the planner keeps the input and example actions on screen", async ({
+  page,
+}) => {
+  await controlledTimingStream(page)
+  await page.goto("/")
+  for (const [width, height] of [
+    [320, 568],
+    [667, 375],
+    [844, 390],
+    [768, 768],
+    [1280, 800],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.getByRole("textbox")).toBeInViewport({ ratio: 1 })
+    await expect(
+      page.getByRole("button", { name: "Send message" }),
+    ).toBeInViewport({ ratio: 1 })
+    await expect(
+      page.getByRole("button", { name: "Flights + hotel" }),
+    ).toBeInViewport({ ratio: 1 })
+    expect(
+      await page
+        .locator("main")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true)
+  }
 })

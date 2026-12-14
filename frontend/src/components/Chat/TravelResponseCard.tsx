@@ -30,6 +30,7 @@ interface TravelResponseCardProps {
   content: string
   budget?: BudgetAssessment | null
   travelResult?: TravelResult | null
+  onRetryFlights?: () => void
 }
 
 // Detect response type based on content patterns
@@ -564,12 +565,12 @@ const FullTripCard: React.FC<{ content: string }> = ({ content }) => {
       {(sections.intro || sections.totalCost) && (
         <div className="rounded-xl border border-travel-border p-4">
           {sections.intro && (
-            <h3
+            <h2
               data-trip-result-heading
               className="font-semibold text-travel-text"
             >
               {sections.intro}
-            </h3>
+            </h2>
           )}
           {sections.totalCost && (
             <p className="text-sm text-travel-muted">
@@ -706,9 +707,9 @@ const FlightsOnlyCard: React.FC<{ content: string }> = ({ content }) => {
     <div className="space-y-4">
       {/* Header */}
       <header className="space-y-1">
-        <h3 data-trip-result-heading className="font-semibold text-travel-text">
+        <h2 data-trip-result-heading className="font-semibold text-travel-text">
           {data.isOneWay ? "One-Way" : "Round-Trip"} Flights: {data.route}
-        </h3>
+        </h2>
         {data.date && (
           <p className="text-sm text-travel-muted">
             {formatDateRange(data.date)}
@@ -886,12 +887,12 @@ const HotelsOnlyCard: React.FC<{ content: string }> = ({ content }) => {
       {/* Header */}
       <div className="flex items-center gap-3 rounded-xl border border-travel-border bg-travel-surface p-4">
         <div>
-          <h3
+          <h2
             data-trip-result-heading
             className="font-semibold text-travel-text"
           >
             Top Hotels in {data.location}
-          </h3>
+          </h2>
           <p className="text-sm text-travel-muted">
             {formatDateRange(data.dates)}
           </p>
@@ -971,12 +972,12 @@ const ActivitiesOnlyCard: React.FC<{ content: string }> = ({ content }) => {
       {/* Header */}
       <div className="flex items-center gap-3 rounded-xl border border-travel-border bg-travel-surface p-4">
         <div>
-          <h3
+          <h2
             data-trip-result-heading
             className="font-semibold text-travel-text"
           >
             Things to Do in {data.location}
-          </h3>
+          </h2>
         </div>
       </div>
 
@@ -1172,6 +1173,7 @@ const TravelResponseWithBudget: React.FC<TravelResponseCardProps> = ({
   content,
   budget,
   travelResult,
+  onRetryFlights,
 }) => {
   const prefix = budget ? `${budget.message}\n\n` : ""
   const body =
@@ -1203,6 +1205,7 @@ const TravelResponseWithBudget: React.FC<TravelResponseCardProps> = ({
           result={structured}
           allowFlightControls
           saveFlights
+          onRetryFlights={onRetryFlights}
           headerAction={
             hasOriginal && (
               <ActionMenu

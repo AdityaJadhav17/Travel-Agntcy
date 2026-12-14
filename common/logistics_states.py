@@ -36,32 +36,6 @@ def extract_status(message: str) -> LogisticsStatus | None:
 
 # --- Message Formatting Helpers ---
 
-def _base_transition_narrative(
-        order_id: str,
-        from_state: Optional[str],
-        to_state: str,
-        sender: str,
-        receiver: str,
-        details: Optional[str],
-) -> str:
-  """
-  Generic narrative used when no specialized template exists.
-  Keeps the `to_state` token first for downstream parsers.
-  """
-  parts = [
-    f"{to_state}",
-    f"| {sender} -> {receiver}:",
-    f"Order {order_id} advanced",
-  ]
-  if from_state and from_state != to_state:
-    parts.append(f"from {from_state} to {to_state}.")
-  else:
-    parts.append(f"to {to_state}.")
-  if details:
-    parts.append(details.rstrip(".") + ".")
-  return " ".join(parts)
-
-
 def _specialized_narrative(
         order_id: str,
         to_state: str,

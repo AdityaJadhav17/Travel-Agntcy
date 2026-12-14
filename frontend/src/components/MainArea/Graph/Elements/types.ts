@@ -35,9 +35,3 @@ export interface CustomEdgeData {
   label?: string
   labelIconType?: string
 }
-
-export interface BranchingEdgeData {
-  active?: boolean
-  label?: string
-  branches?: string[]
-}

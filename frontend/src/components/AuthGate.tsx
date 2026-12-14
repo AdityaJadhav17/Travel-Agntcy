@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react"
 import { KeyRound } from "lucide-react"
-import { getApiUrlForPattern, PATTERNS } from "@/utils/patternUtils"
+import { travelApiUrl } from "@/utils/travelApi"
 import { AUTH_EXPIRED_EVENT } from "@/utils/authSession"
 
 type AuthGateProps = {
@@ -15,7 +15,7 @@ type AuthGateProps = {
 
 type GateState = "checking" | "locked" | "unavailable" | "unlocked"
 
-const authUrl = `${getApiUrlForPattern(PATTERNS.TRAVEL_SEARCH)}/auth`
+const authUrl = `${travelApiUrl}/auth`
 
 export default function AuthGate({ children }: AuthGateProps) {
   const [state, setState] = useState<GateState>("checking")

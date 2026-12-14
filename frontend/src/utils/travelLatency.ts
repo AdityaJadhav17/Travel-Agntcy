@@ -1,7 +1,7 @@
 /** Local-only, bounded diagnostics for browser travel request latency. */
 export type TravelLatencyOutcome = "success" | "error" | "cancelled"
 
-export interface TravelLatencyMeasurement {
+interface TravelLatencyMeasurement {
   measurementId: string
   backendTimingId?: string
   firstOutboundPreviewMs?: number

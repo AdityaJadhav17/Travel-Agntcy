@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 
 from agents.flight.agent import FlightSearchAgent
@@ -273,3 +273,19 @@ def test_roundtrip_failure_keeps_verified_fares_and_marks_partial(monkeypatch, f
     assert result["travel_result"]["incomplete_flights"][0]["total_usd"] is None
     assert PARTIAL_RETURN_NOTICE in result["travel_result"]["notice"]
     assert PARTIAL_RETURN_NOTICE in result["response"]
+
+def test_retry_flights_preserves_the_exact_trip_without_reextracting(flight_graph, monkeypatch):
+    start = date.today() + timedelta(days=30)
+    trip = TravelSearchArgs(
+        origin="SFO", destination="HND", search_type="flight_only",
+        start_date=str(start), end_date=str(start + timedelta(days=9)),
+        adults=2, children=1, children_ages=[7],
+        flight_timing=FlightTiming(outbound_departure=LocalWindow(start="18:00", end="24:00")),
+    )
+    handler = AsyncMock(return_value={"messages": [AIMessage(content="Checked flights")]})
+    monkeypatch.setattr(flight_graph, "_handle_flight_only_search", handler)
+    state = {"messages": [HumanMessage(content="Retry flights")], "search_params": trip.model_dump()}
+    routed = asyncio.run(flight_graph._supervisor_node(state))
+    asyncio.run(flight_graph._travel_search_node({**state, **routed}))
+    handler.assert_awaited_once()
+    assert handler.await_args.args[0].model_dump() == trip.model_dump()

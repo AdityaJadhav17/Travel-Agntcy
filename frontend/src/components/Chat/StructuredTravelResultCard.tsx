@@ -12,6 +12,7 @@ import {
   formatFare,
   formatFlightSchedule,
 } from "@/utils/flightDisplay"
+import { flightSearchUrl } from "@/utils/flightSearchUrl"
 import { SaveFlightButton } from "./SavedFlights"
 
 const usd = (value: number | null) =>
@@ -146,10 +147,12 @@ function FlightOptions({
   result,
   interactive,
   saveFlights,
+  onRetryFlights,
 }: {
   result: TravelResult
   interactive: boolean
   saveFlights: boolean
+  onRetryFlights?: () => void
 }) {
   const [sortByFare, setSortByFare] = useState(false)
   const [nonstopOnly, setNonstopOnly] = useState(false)
@@ -164,13 +167,27 @@ function FlightOptions({
   const incompleteCount =
     (result.incomplete_flight_count ?? result.incomplete_flights?.length ?? 0) +
     legacyIncomplete.length
+  const needsRecovery =
+    result.kind === "flight_only" &&
+    !oneWay &&
+    complete.length === 0 &&
+    incompleteCount > 0
+  const searchUrl = needsRecovery
+    ? flightSearchUrl({
+        origin: result.origin_airport || result.origin,
+        destination: result.destination_airport || result.destination,
+        departureDate: result.start_date,
+        returnDate: result.end_date,
+        adults: result.adults,
+        children: result.children,
+      })
+    : null
   const tradeoff = flightTradeoff(result, complete)
-  const flights = nonstopOnly
-    ? complete.filter(
-        (flight) =>
-          flight.stops === 0 && (oneWay || flight.return_flight?.stops === 0),
-      )
-    : complete
+  const nonstopFlights = complete.filter(
+    (flight) =>
+      flight.stops === 0 && (oneWay || flight.return_flight?.stops === 0),
+  )
+  const flights = nonstopOnly ? nonstopFlights : complete
   const visibleFlights = sortByFare
     ? [...flights].sort((left, right) => {
         const a = comparableFare(left, oneWay) ?? Infinity
@@ -191,9 +208,43 @@ function FlightOptions({
   return (
     <div className="space-y-2">
       {result.kind !== "flight_only" && (
-        <h4 className="font-semibold text-travel-text">Flights</h4>
+        <h3 className="font-semibold text-travel-text">Flights</h3>
       )}
-      {incompleteCount > 0 && (
+      {needsRecovery && (
+        <div className="space-y-1 rounded-xl border border-travel-border bg-travel-surface p-3 text-sm">
+          <h3 className="font-semibold text-travel-text">
+            No complete round-trip quotes · {incompleteCount} incomplete{" "}
+            {incompleteCount === 1 ? "quote" : "quotes"}
+          </h3>
+          <p className="text-travel-muted">
+            The flight provider returned{" "}
+            {incompleteCount === 1 ? "an option" : "options"} missing return
+            details or a round-trip fare.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {onRetryFlights && (
+              <button
+                type="button"
+                className="min-h-10 rounded-md border border-travel-control px-2.5 py-1 font-medium text-travel-text hover:bg-travel-selected focus-visible:outline-2 focus-visible:outline-travel-accent"
+                onClick={onRetryFlights}
+              >
+                Retry flights
+              </button>
+            )}
+            {searchUrl && (
+              <a
+                className="inline-flex min-h-10 items-center font-medium text-travel-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-travel-accent"
+                href={searchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Search on Google Flights
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+      {!needsRecovery && incompleteCount > 0 && (
         <p className="text-sm text-travel-muted">
           {complete.length
             ? `${complete.length} complete round-trip ${complete.length === 1 ? "quote" : "quotes"}`
@@ -229,7 +280,8 @@ function FlightOptions({
               onChange={(event) => setNonstopOnly(event.currentTarget.checked)}
               className="h-4 w-4 accent-travel-accent focus-visible:outline-2 focus-visible:outline-travel-accent"
             />
-            {oneWay ? "Nonstop only" : "Nonstop both ways"}
+            {oneWay ? "Nonstop only" : "Nonstop both ways"} (
+            {nonstopFlights.length})
           </label>
         </div>
       )}
@@ -237,15 +289,15 @@ function FlightOptions({
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <p role="status" className="text-travel-muted">
             {oneWay
-              ? "No nonstop options in these results."
-              : "No options in these results are nonstop both ways."}
+              ? `All ${complete.length} flights have a stop.`
+              : `All ${complete.length} confirmed round trips have a stop on at least one leg.`}
           </p>
           <button
             type="button"
             onClick={() => setNonstopOnly(false)}
             className="font-medium text-travel-accent underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-travel-accent"
           >
-            Clear filter
+            Show flights with stops
           </button>
         </div>
       )}
@@ -430,12 +482,14 @@ export default function StructuredTravelResultCard({
   headerAction,
   responseDetails,
   saveFlights = false,
+  onRetryFlights,
 }: {
   result: TravelResult
   allowFlightControls?: boolean
   headerAction?: ReactNode
   responseDetails?: ReactNode
   saveFlights?: boolean
+  onRetryFlights?: () => void
 }) {
   const isFlightOnly = result.kind === "flight_only"
   const route = [
@@ -474,12 +528,12 @@ export default function StructuredTravelResultCard({
     <section aria-label="Travel results" className="space-y-4">
       <header className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
-          <h3
+          <h2
             data-trip-result-heading
-            className="text-xl font-semibold tracking-tight text-travel-text sm:text-2xl"
+            className="text-2xl font-semibold tracking-tight wrap-anywhere text-travel-text sm:text-3xl"
           >
             {heading}
-          </h3>
+          </h2>
           {headerAction}
         </div>
         {isFlightOnly ? (
@@ -515,6 +569,7 @@ export default function StructuredTravelResultCard({
           result={result}
           interactive={allowFlightControls && result.kind === "flight_only"}
           saveFlights={saveFlights}
+          onRetryFlights={onRetryFlights}
         />
       )}
       {result.kind === "airport_comparison" && (
@@ -543,9 +598,9 @@ export default function StructuredTravelResultCard({
               className="rounded-xl border border-travel-border bg-travel-surface p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <h4 className="font-semibold text-travel-text">
+                <h3 className="font-semibold text-travel-text">
                   {option.arrival_airport} · {option.municipality}
-                </h4>
+                </h3>
                 <div className="text-right">
                   <p className="font-semibold text-travel-text tabular-nums">
                     {usd(option.fare_usd)} airfare
@@ -612,10 +667,10 @@ export default function StructuredTravelResultCard({
               className="rounded-xl border border-travel-border bg-travel-surface p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <h4 className="font-semibold text-travel-text">
+                <h3 className="font-semibold text-travel-text">
                   {option.departure_date}
                   {option.return_date && " to " + option.return_date}
-                </h4>
+                </h3>
                 <div className="text-right">
                   <p className="font-semibold text-travel-text tabular-nums">
                     {usd(option.fare_usd)} airfare
@@ -654,7 +709,7 @@ export default function StructuredTravelResultCard({
       {result.hotels.length > 0 && (
         <div className="space-y-2">
           {result.kind !== "hotel_only" && (
-            <h4 className="font-semibold text-travel-text">Hotels</h4>
+            <h3 className="font-semibold text-travel-text">Hotels</h3>
           )}
           {result.hotels.map((hotel) => {
             const total = hotel.total_usd
@@ -707,17 +762,17 @@ export default function StructuredTravelResultCard({
             return (
               <article
                 key={hotel.id}
-                className="rounded-xl border border-travel-border bg-travel-surface p-4"
+                className="travel-offer space-y-2 rounded-xl border border-travel-border bg-travel-surface p-4 sm:p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h5 className="font-semibold text-travel-text">
+                  <h3 className="text-lg font-semibold tracking-tight wrap-anywhere text-travel-text">
                     {hotel.name}
-                  </h5>
+                  </h3>
                   <p
                     className={
                       total === null && nightly === null
                         ? "text-travel-muted"
-                        : "font-semibold text-travel-text"
+                        : "text-lg font-semibold tracking-tight text-travel-text tabular-nums"
                     }
                   >
                     {price}
@@ -734,7 +789,7 @@ export default function StructuredTravelResultCard({
                 <HotelAccommodation hotel={hotel} />
                 {(hotel.timing_message || hotel.timing_status) && (
                   <p
-                    className={`mt-1 text-sm ${timingWarning ? "text-travel-warning" : "text-travel-muted"}`}
+                    className={`mt-1 text-sm ${timingWarning ? "rounded-lg bg-travel-warning-soft px-3 py-2 text-travel-warning" : "text-travel-muted"}`}
                   >
                     {lateCheckInUnconfirmed
                       ? "Late check-in needs confirmation. Ask the property if it will hold your room."
@@ -754,7 +809,7 @@ export default function StructuredTravelResultCard({
       {result.activities.length > 0 && (
         <div className="space-y-2">
           {result.kind !== "activity_only" && (
-            <h4 className="font-semibold text-travel-text">Things to do</h4>
+            <h3 className="font-semibold text-travel-text">Things to do</h3>
           )}
           {result.activities.map((activity) => (
             <article

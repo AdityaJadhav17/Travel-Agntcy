@@ -182,6 +182,8 @@ class OutboundSelection(BaseModel):
 
 class FlightSearchTiming(FlightTiming):
     pinned_outbound: OutboundSelection | None = None
+    pinned_return: OutboundSelection | None = None
+    refresh_saved_fare: bool = False
 
 
 def timing_from_message(message: str) -> FlightSearchTiming | None:

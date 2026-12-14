@@ -9,10 +9,10 @@ does not itself change repository branch protection.
 
 | Check | Scope |
 | --- | --- |
-| Frontend | ESLint without fixes, Prettier, TypeScript (including E2E sources), Vite production build, npm audit including development dependencies |
-| Python | Ruff on application/configuration/scripts and current travel tests; unit/API regressions; JUnit and coverage XML; 90% branch-inclusive coverage floor on conversation storage/turn coordination, budget decisions, recommendation explanations and traveler validation |
+| Frontend | ESLint without fixes, Prettier, TypeScript (including E2E sources), Knip, production bundle budgets, npm audit including development dependencies |
+| Python | Ruff, Vulture, unit and integration tests, JUnit, coverage XML and JSON, 99% line, branch and combined floors |
 | Python audit | `uv export --locked --group ci`, full pip-audit report, and fail-closed enforcement of exact, time-limited exceptions; unapproved findings block |
-| E2E | Chromium and Firefox against nginx, FastAPI, SQLite, three agent services and NATS; separate API restart-persistence probe |
+| E2E | Chromium and Firefox against nginx, FastAPI, SQLite, three agent services and NATS, axe accessibility scans, Chromium visual comparisons and API restart persistence |
 | Infrastructure | actionlint, redacted Gitleaks source scan, tracked-file hygiene, Linux report-permission regression, strict Helm lint, builds of all five production images |
 
 GitHub Actions are pinned to full commit SHAs. Jobs have read-only repository
@@ -31,6 +31,39 @@ fail the check. No exception is inferred from an advisory alias or wildcard.
 The credential scan covers the current source tree, not a forensic scan of Git
 history. Dependency audits cover application packages, not OS packages inside
 container base images. Helm lint/build checks do not prove Kubernetes rollout.
+
+## Regression checks
+
+The coverage report includes every Python module under `agents/supervisors/travel`
+and `agents/travel`. The unit and integration tests in `tests/travel` run together.
+Their combined execution must cover at least 99% of executable lines and 99%
+of branches. The workflow also checks the combined percentage. The cutoff
+comes from `.coveragerc`. The checks use raw counts before rounding. New modules
+in these directories enter the report automatically. Frontend journeys and
+separate agent processes run outside this denominator.
+
+Use `npm run check` from `frontend` to run the static checks, bundle tests
+and production build. Knip checks unused files, exports and dependencies.
+Ruff checks Python variables and imports. Vulture flags high-confidence
+findings and unused private helpers. Check framework callbacks and dynamic
+references before removing anything.
+
+The Vite manifest determines which JS and CSS the initial page imports.
+The gzip limits are 155,000 bytes of initial JS, 16,000 bytes of initial CSS
+and 260,000 bytes of JS including lazy chunks. Shared files count once.
+
+The quality journeys run axe on the planner, flight results and mobile date
+editor. Linux Chromium compares five screenshots with an 80-pixel tolerance.
+Inspect failed checks in the Playwright report. For an intentional UI change,
+regenerate baselines in the pinned browser image from the repository root,
+then review the changed PNGs before committing.
+
+```sh
+docker build -f docker/Dockerfile.e2e -t travel-visual:local .
+docker run --rm --init --network none --shm-size=1g -e E2E_PREVIEW=1 \
+  -v "$PWD/frontend/e2e/quality.spec.ts-snapshots:/app/e2e/quality.spec.ts-snapshots" \
+  travel-visual:local sh -ec 'npm run build && npm run test:e2e -- quality.spec.ts --project=chromium --update-snapshots=all'
+```
 
 ## Deterministic E2E boundary
 
@@ -78,7 +111,9 @@ This prevents Docker from creating a root-owned parent that blocks CI log collec
 docker compose -p travel-ci -f compose.ci.yaml build python-checks frontend-checks ui e2e
 docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps frontend-checks
 docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync ruff check agents common config services scripts tests/travel tests/e2e
-docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync pytest tests/travel -q --junitxml=/reports/pytest.xml --cov --cov-config=.coveragerc --cov-branch --cov-fail-under=90 --cov-report=term-missing --cov-report=xml:/reports/coverage.xml
+docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync pytest tests/travel -q --junitxml=/reports/pytest.xml --cov --cov-config=.coveragerc --cov-branch --cov-report=json:/reports/coverage.json --cov-report=term-missing --cov-report=xml:/reports/coverage.xml
+python3 scripts/ci/check_coverage.py .runtime/ci/coverage.json
+docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps python-checks uv run --no-sync python scripts/ci/check_dead_code.py
 docker compose -p travel-ci -f compose.ci.yaml up -d --no-build --wait --wait-timeout 180 ui
 docker compose -p travel-ci -f compose.ci.yaml run --rm --no-deps e2e
 docker compose -p travel-ci -f compose.ci.yaml exec -T api uv run --no-sync python scripts/ci/check_persistence.py seed
@@ -123,13 +158,9 @@ On 2026-11-17, the Python lock was updated to OpenTelemetry API 1.45.2 for
 [CVE-2026-126360](https://github.com/open-telemetry/opentelemetry-python/security/advisories/GHSA-mf5v-w3w3-f6cg).
 The Python exception list is empty.
 
-The frontend audit records a temporary exception for `picomatch@4.0.7` and
-[GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), which
-had no patched release on 2026-11-17. Every affected installation must be
-development-only in the lockfile, and each reported dependency finding must
-trace to that exact advisory. The production image ships built assets and nginx.
-The full JSON report and CI warning retain the finding. The exception expires
-at 00:00 UTC on 2026-11-24. Remove it when updating to a patched release.
+The frontend dependency audit requires a complete npm audit report with
+zero findings, including development dependencies. Registry errors and
+incomplete reports fail the check.
 
 The old coffee/logistics integration tests reference services outside this travel
 application and are not part of the gate. The current regression suite is

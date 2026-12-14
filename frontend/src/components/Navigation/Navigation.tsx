@@ -64,9 +64,9 @@ export default function Navigation({
           </button>
           <Plane
             aria-hidden="true"
-            className="size-4 shrink-0 text-travel-accent"
+            className="size-5 shrink-0 text-travel-accent max-[360px]:hidden sm:size-6"
           />
-          <span className="truncate text-sm font-semibold text-travel-text">
+          <span className="truncate text-sm font-semibold tracking-tight text-travel-text sm:text-base">
             Travel AGNTCY
           </span>
         </div>

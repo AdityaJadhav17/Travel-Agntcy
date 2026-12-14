@@ -177,18 +177,15 @@ def assess_timing(flight, hotel, check_in_date=None, check_out_date=None, gap_ho
             elif closing and arrived.time() > closing:
                 status = "needs_confirmation"
                 reasons.append("arrival_after_provider_checkin_window")
-            elif closing and arrived.time() <= closing:
+            elif closing:
                 status = "compatible"
                 reasons.append("arrival_within_provider_checkin_window")
-            elif opening and arrived.time() >= opening:
+            elif opening:
                 status = "compatible"
                 reasons.append("arrival_after_provider_checkin_opening")
-            elif not opening:
-                status = "needs_confirmation"
-                reasons.append("provider_checkin_time_unknown")
             else:
                 status = "needs_confirmation"
-                reasons.append("provider_checkin_time_unparseable")
+                reasons.append("provider_checkin_time_unknown")
     return {
         "timing_status": status,
         "timing_reason_codes": reasons,

@@ -224,6 +224,9 @@ async def search_flights(
     if flight_timing:
         params.update(flight_timing.provider_filters())
     pinned = flight_timing.pinned_outbound if isinstance(flight_timing, FlightSearchTiming) else None
+    refresh = isinstance(flight_timing, FlightSearchTiming) and flight_timing.refresh_saved_fare
+    if refresh:
+        params["no_cache"] = "true"
     return_deadline = asyncio.get_running_loop().time() + RETURN_SEARCH_DEADLINE_SECONDS
     
     try:
@@ -250,6 +253,9 @@ async def search_flights(
                 all_flights.append(flight_info)
         
         logger.info(f"Found {len(all_flights)} outbound flights")
+        if pinned and is_one_way:
+            matches = [flight for flight in all_flights if pinned.matches(flight)]
+            return matches if len(matches) == 1 else []
         if pinned:
             matching = {flight["departure_token"]: flight for flight in all_flights
                         if flight.get("departure_token") and pinned.matches(flight)}
@@ -321,6 +327,8 @@ async def search_flights(
             completed = [(flight, data) for flight, data in looked_up
                          if data is not None]
             incomplete = len(completed) != len(tasks)
+            if refresh and incomplete:
+                raise ProviderUnavailable("Could not check the saved return flight. Please retry.")
             if flight_timing:
                 # Reuse priced returns from the existing lookups. An unchecked
                 # outbound alone cannot satisfy a return request.
@@ -384,6 +392,9 @@ def _return_quotes(data: dict, timing: FlightTiming | None) -> list[dict]:
 
 def _lowest_return_quote(data: dict, timing: FlightTiming | None = None) -> dict | None:
     priced = _return_quotes(data, timing)
+    if isinstance(timing, FlightSearchTiming) and timing.pinned_return:
+        matches = [quote for quote in priced if timing.pinned_return.matches(quote)]
+        return matches[0] if len(matches) == 1 else None
     return min(priced, key=lambda quote: quote["price"]) if priced else None
 
 
@@ -401,62 +412,6 @@ def _verified_preview(flight: dict, selected: dict, params: dict) -> dict | None
     if any(not (leg["airline"] and leg["arrival_time"] and 0 <= leg["stops"] <= 20) for leg in (outbound, returned)):
         return None
     return {"outbound": outbound, "returned": returned, "total_usd": fare}
-
-
-async def _search_return_flights(
-    origin: str,
-    destination: str,
-    departure_date: str,
-) -> list[dict]:
-    """
-    Search for one-way return flights.
-    
-    This is called internally to get return flight options.
-    
-    Args:
-        origin: Return flight departure (original destination)
-        destination: Return flight arrival (original origin)
-        departure_date: Return date in YYYY-MM-DD format
-    
-    Returns:
-        List of return flight options
-    """
-    logger.info(f"Searching return flights: {origin} -> {destination}, {departure_date}")
-    
-    # Build SerpAPI request for one-way return flight
-    params = {
-        "engine": "google_flights",
-        "api_key": SERPAPI_API_KEY,
-        "departure_id": origin.upper(),
-        "arrival_id": destination.upper(),
-        "outbound_date": departure_date,
-        "type": "2",  # 2 = One way
-        "sort_by": "2",  # Sort by price
-        "currency": "USD",
-    }
-    
-    try:
-        data = await _request_provider(params)
-        
-        if "error" in data:
-            logger.warning(f"SerpAPI error for return flights: {data['error']}")
-            return []
-        
-        return_flights = []
-        best_flights = data.get("best_flights", [])
-        other_flights = data.get("other_flights", [])
-        
-        for flight_group in best_flights + other_flights:
-            flight_info = _parse_return_flight(flight_group)
-            if flight_info:
-                return_flights.append(flight_info)
-        
-        logger.info(f"Found {len(return_flights)} return flight options")
-        return return_flights
-        
-    except Exception as e:
-        logger.warning(f"Failed to fetch return flights: {e}")
-        return []
 
 
 def _flight_minutes(value):
@@ -515,57 +470,13 @@ def _parse_return_flight(flight_group: dict) -> Optional[dict]:
             "stops": len(flights) - 1,
             "duration_minutes": flight_group.get("total_duration", 0),
             "connections": _connections(flight_group, flights),
-            "price": flight_group.get("price", 0),  # One-way price (for reference)
+            "flight_numbers": [leg["flight_number"] for leg in flights
+                               if isinstance(leg.get("flight_number"), str)][:20],
+            "price": flight_group.get("price", 0),
         }
     except Exception as e:
         logger.warning(f"Failed to parse return flight: {e}")
         return None
-
-
-def _find_best_return_flight(outbound: dict, return_flights: list[dict]) -> Optional[dict]:
-    """
-    Find the best matching return flight for an outbound flight.
-    
-    Prefers return flights with:
-    1. Same airline as outbound (for consistency)
-    2. Similar number of stops
-    3. Reasonable departure time
-    
-    Args:
-        outbound: The outbound flight
-        return_flights: Available return flight options
-    
-    Returns:
-        Best matching return flight or None
-    """
-    if not return_flights:
-        return None
-    
-    outbound_airline = outbound.get("airline", "").lower()
-    outbound_stops = outbound.get("stops", 0)
-    
-    # Score each return flight
-    scored_flights = []
-    for rf in return_flights:
-        score = 0
-        
-        # Prefer same airline
-        if rf.get("airline", "").lower() == outbound_airline:
-            score += 10
-        
-        # Prefer similar number of stops
-        stops_diff = abs(rf.get("stops", 0) - outbound_stops)
-        score -= stops_diff * 2
-        
-        # Prefer non-stop if outbound is non-stop
-        if outbound_stops == 0 and rf.get("stops", 0) == 0:
-            score += 5
-        
-        scored_flights.append((score, rf))
-    
-    # Sort by score (highest first) and return best match
-    scored_flights.sort(key=lambda x: x[0], reverse=True)
-    return scored_flights[0][1] if scored_flights else None
 
 
 def _parse_flight(flight_group: dict) -> Optional[dict]:

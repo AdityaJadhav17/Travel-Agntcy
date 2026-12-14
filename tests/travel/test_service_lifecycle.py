@@ -176,3 +176,18 @@ def test_supervisor_fastapi_lifespan_owns_provider_pool(monkeypatch):
         assert events == ["open", "close"]
 
     asyncio.run(scenario())
+
+
+def test_transport_only_service_without_os_signal_support(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        unsupported = Mock(side_effect=NotImplementedError)
+        monkeypatch.setattr(loop, "add_signal_handler", unsupported)
+        transport = AsyncMock()
+        await service_lifecycle.run_service(None, transport)
+        transport.assert_awaited_once()
+        assert unsupported.call_count == 2
+
+    asyncio.run(scenario())

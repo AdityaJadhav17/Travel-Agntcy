@@ -58,15 +58,15 @@ async def provider_http_lifespan():
             _owners[loop] = count
         else:
             _owners.pop(loop, None)
-            if _clients.get(loop) is client:
-                _clients.pop(loop, None)
-                close_task = asyncio.create_task(client.aclose())
-                try:
-                    await asyncio.shield(close_task)
-                except asyncio.CancelledError:
-                    # Keep shutdown ownership until the transport has actually closed.
-                    await close_task
-                    raise
+            # A nested owner may have replaced an already closed client.
+            current = _clients.pop(loop)
+            close_task = asyncio.create_task(current.aclose())
+            try:
+                await asyncio.shield(close_task)
+            except asyncio.CancelledError:
+                # Keep shutdown ownership until the transport has actually closed.
+                await close_task
+                raise
 
 
 @asynccontextmanager

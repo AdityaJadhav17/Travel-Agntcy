@@ -31,6 +31,8 @@ class ReturnFlightCard(BaseModel):
     stops: int = Field(ge=0)
     duration_minutes: int | None = Field(default=None, ge=1, le=4320)
     connections: list[FlightConnection] = Field(default_factory=list, max_length=10)
+    flight_numbers: list[str] = Field(default_factory=list, max_length=20)
+    departure_airport: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     arrival_airport: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
 
 
@@ -117,6 +119,7 @@ class TravelResult(BaseModel):
     departure_period_legs: list[Literal["outbound", "return"]] = Field(default_factory=list, max_length=2)
     adults: int = Field(ge=1, le=9)
     children: int = Field(ge=0, le=8)
+    children_ages: list[int] = Field(default_factory=list, max_length=8)
     rooms: int = Field(ge=1, le=9)
     is_one_way: bool
     flights: list[FlightCard] = Field(default_factory=list, max_length=5)
@@ -178,6 +181,9 @@ def _leg(quote):
         "arrival_time": clean_text(quote.get("arrival_time")),
         "stops": _stops(quote.get("stops")),
         "duration_minutes": _duration(quote.get("duration_minutes")),
+        "flight_numbers": [number for number in (quote.get("flight_numbers") or [])[:20]
+                           if isinstance(number, str) and 0 < len(number) <= 32],
+        "departure_airport": _airport(quote.get("departure_code")),
         "arrival_airport": _airport(quote.get("arrival_code")),
         "connections": [
             FlightConnection(airport=code, duration_minutes=_duration(item.get("duration_minutes")))
@@ -201,7 +207,7 @@ def split_flight_quotes(quotes, trip):
     return complete, incomplete
 
 
-def _flight(quote, trip, *, incomplete=False):
+def flight_card(quote, trip, *, incomplete=False):
     returned = quote.get("return_flight")
     total = None if incomplete else quote_total(quote, "flight", trip)
     return FlightCard(
@@ -312,7 +318,7 @@ def travel_result(kind, trip: TravelSearchArgs, *, flights=(), hotels=(), activi
                                          if kind in ("hotel_only", "full_trip") else ([], ""))
     selected_activities, activity_notice = (select_for_presentation(activity_pool, activity_counts)
                                             if kind in ("full_trip", "activity_only") and activity_pool else ([], ""))
-    flight_cards = [_flight(q, trip) for q in selected_flights]
+    flight_cards = [flight_card(q, trip) for q in selected_flights]
     check_in = hotel_check_in_date or getattr(trip, "hotel_check_in_date", None)
     check_out = hotel_check_out_date or hotel_checkout_date or getattr(trip, "hotel_check_out_date", None)
     # Keep quote identity based on the user's persisted trip. The display dates
@@ -342,9 +348,9 @@ def travel_result(kind, trip: TravelSearchArgs, *, flights=(), hotels=(), activi
         flight_result_count=flight_counts, hotel_result_count=hotel_counts,
         departure_period_legs=_departure_period_legs(trip),
         activity_result_count=activity_counts,
-        adults=trip.adults, children=trip.children, rooms=trip.rooms, is_one_way=trip.is_one_way,
+        adults=trip.adults, children=trip.children, children_ages=trip.children_ages, rooms=trip.rooms, is_one_way=trip.is_one_way,
         flights=flight_cards, hotels=hotel_cards, activities=activity_cards,
-        incomplete_flights=[_flight(q, trip, incomplete=True) for q in incomplete_flights[:5]],
+        incomplete_flights=[flight_card(q, trip, incomplete=True) for q in incomplete_flights[:5]],
         incomplete_flight_count=len(incomplete_flights),
         total_usd=total, notice=" ".join(notices)[:240],
     ).model_dump(mode="json")
@@ -366,7 +372,7 @@ def airport_comparison_result(trip: TravelSearchArgs, target, quoted):
             driving_minutes=route["minutes"] if route else None,
             fare_usd=float(price),
             savings_usd=round(baseline - float(price), 2) if baseline is not None else None,
-            flight=_flight(quote, airport_trip),
+            flight=flight_card(quote, airport_trip),
         ))
     alternatives.sort(key=lambda option: (option.fare_usd, option.straight_line_miles))
     notice = ("Fares cover the requested travelers. Driving estimates end in the destination city; "
@@ -377,7 +383,7 @@ def airport_comparison_result(trip: TravelSearchArgs, target, quoted):
         **_route_display(trip),
         origin=clean_text(trip.origin), destination=clean_text(trip.destination_city or target.municipality or target.code),
         start_date=trip.start_date or "", end_date=trip.end_date or "",
-        adults=trip.adults, children=trip.children, rooms=trip.rooms, is_one_way=trip.is_one_way,
+        adults=trip.adults, children=trip.children, children_ages=trip.children_ages, rooms=trip.rooms, is_one_way=trip.is_one_way,
         requested_airport=target.code, requested_fare_usd=baseline,
         departure_period_legs=_departure_period_legs(trip),
         airport_alternatives=alternatives, notice=notice,
@@ -395,7 +401,7 @@ def date_comparison_result(trip: TravelSearchArgs, quoted):
             departure_date=departure, return_date=returned or "",
             fare_usd=float(price),
             savings_usd=round(baseline - float(price), 2) if baseline is not None else None,
-            flight=_flight(quote, option_trip),
+            flight=flight_card(quote, option_trip),
         ))
     alternatives.sort(key=lambda option: (option.fare_usd, option.departure_date))
     notice = ("Airfare only for the requested travelers. Round-trip options shift departure "
@@ -410,7 +416,7 @@ def date_comparison_result(trip: TravelSearchArgs, quoted):
         **_route_display(trip),
         origin=clean_text(trip.origin), destination=clean_text(trip.destination_city or trip.destination),
         start_date=trip.start_date or "", end_date=trip.end_date or "",
-        adults=trip.adults, children=trip.children, rooms=trip.rooms, is_one_way=trip.is_one_way,
+        adults=trip.adults, children=trip.children, children_ages=trip.children_ages, rooms=trip.rooms, is_one_way=trip.is_one_way,
         base_fare_usd=baseline, date_alternatives=alternatives, notice=notice[:240],
         departure_period_legs=_departure_period_legs(trip),
     ).model_dump(mode="json")

@@ -18,16 +18,3 @@ export const useThemeIcon = (iconMap: ThemeIconMap): string => {
   const { resolvedTheme } = useTheme()
   return resolvedTheme === "light" ? iconMap.light : iconMap.dark
 }
-
-/**
- * @param lightClass
- * @param darkClass
- * @returns
- */
-export const useThemeClass = (
-  lightClass: string,
-  darkClass: string,
-): string => {
-  const { resolvedTheme } = useTheme()
-  return resolvedTheme === "light" ? lightClass : darkClass
-}

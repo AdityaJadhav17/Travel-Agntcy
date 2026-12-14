@@ -4,7 +4,9 @@ export interface FlightLeg {
   arrival_time: string
   stops: number
   duration_minutes?: number | null
+  departure_airport?: string | null
   arrival_airport?: string | null
+  flight_numbers?: string[]
   connections?: { airport: string; duration_minutes?: number | null }[]
 }
 
@@ -41,14 +43,14 @@ export interface HotelCard {
   provisional?: boolean
 }
 
-export interface ActivityCard {
+interface ActivityCard {
   id: string
   name: string
   type: string
   rating: number | null
 }
 
-export interface AirportAlternativeCard {
+interface AirportAlternativeCard {
   arrival_airport: string
   airport_name: string
   municipality: string
@@ -60,7 +62,7 @@ export interface AirportAlternativeCard {
   flight: FlightCard
 }
 
-export interface DateAlternativeCard {
+interface DateAlternativeCard {
   departure_date: string
   return_date: string
   fare_usd: number
@@ -94,6 +96,7 @@ export interface TravelResult {
   departure_period_legs?: ("outbound" | "return")[]
   adults: number
   children: number
+  children_ages?: number[]
   rooms: number
   is_one_way: boolean
   flights: FlightCard[]
@@ -149,7 +152,12 @@ export const isFlightLeg = (value: unknown): value is FlightLeg =>
   text(value.arrival_time) &&
   count(value.stops) &&
   duration(value.duration_minutes) &&
+  (value.departure_airport == null || airportCode(value.departure_airport)) &&
   (value.arrival_airport == null || airportCode(value.arrival_airport)) &&
+  (value.flight_numbers === undefined ||
+    (Array.isArray(value.flight_numbers) &&
+      value.flight_numbers.length <= 20 &&
+      value.flight_numbers.every(text))) &&
   (value.connections === undefined ||
     (Array.isArray(value.connections) &&
       value.connections.length <= 10 &&
@@ -311,6 +319,11 @@ export function parseTravelResult(value: unknown): TravelResult | null {
     !count(value.adults) ||
     value.adults < 1 ||
     !count(value.children) ||
+    (value.children_ages !== undefined &&
+      (!Array.isArray(value.children_ages) ||
+        (value.children_ages.length !== 0 &&
+          value.children_ages.length !== value.children) ||
+        !value.children_ages.every((age) => count(age) && age <= 17))) ||
     !count(value.rooms) ||
     value.rooms < 1 ||
     typeof value.is_one_way !== "boolean" ||

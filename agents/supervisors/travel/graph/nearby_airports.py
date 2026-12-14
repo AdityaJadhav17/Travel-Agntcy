@@ -70,7 +70,7 @@ def nearby_arrivals(code: str, *, radius_miles: int = MAX_RADIUS_MILES,
         if airport.code != target.code and airport.country == target.country
     ), key=lambda item: (item[0], item[1].code))
     eligible = [(miles, airport) for miles, airport in eligible if miles <= radius_miles]
-    selected = eligible[:3]
+    selected = eligible[:max(0, min(3, limit))]
     selected_codes = {airport.code for _, airport in selected}
     added_large = 0
     for miles, airport in eligible:

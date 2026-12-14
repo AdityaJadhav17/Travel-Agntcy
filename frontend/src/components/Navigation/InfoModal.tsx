@@ -5,7 +5,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { X } from "lucide-react"
-import { getApiUrlForPattern, PATTERNS } from "@/utils/patternUtils"
+import { travelApiUrl } from "@/utils/travelApi"
 
 interface BuildInfo {
   version: string
@@ -20,7 +20,7 @@ export default function InfoModal({
   onClose: () => void
   agentGraph: ReactNode
 }) {
-  const apiUrl = getApiUrlForPattern(PATTERNS.TRAVEL_SEARCH)
+  const apiUrl = travelApiUrl
   const dialog = useRef<HTMLDialogElement>(null)
   const headingId = useId()
   const graphId = useId()

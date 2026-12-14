@@ -8,9 +8,9 @@ import {
   BadgeData,
   PolicyData,
 } from "@/components/MainArea/Graph/Identity/types"
-import { getApiUrlForPattern, PATTERNS } from "@/utils/patternUtils"
+import { travelApiUrl } from "@/utils/travelApi"
 
-export interface IdentityServiceError {
+interface IdentityServiceError {
   message: string
   status?: number
 }
@@ -47,7 +47,7 @@ export const fetchBadgeDetails = async (nodeData: any): Promise<BadgeData> => {
 
   try {
     const response = await axios.get<BadgeData>(
-      `${getApiUrlForPattern(PATTERNS.PUBLISH_SUBSCRIBE)}/identity-apps/${slug}/badge`,
+      `${travelApiUrl}/identity-apps/${slug}/badge`,
       {
         timeout: 10000,
         headers: {
@@ -84,7 +84,7 @@ export const fetchPolicyDetails = async (
 
   try {
     const response = await axios.get<PolicyData>(
-      `${getApiUrlForPattern(PATTERNS.PUBLISH_SUBSCRIBE)}/identity-apps/${slug}/policies`,
+      `${travelApiUrl}/identity-apps/${slug}/policies`,
       {
         timeout: 10000,
         headers: {
@@ -113,5 +113,3 @@ export const fetchPolicyDetails = async (
     } as IdentityServiceError
   }
 }
-
-export { getSlugFromNodeData }

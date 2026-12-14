@@ -155,7 +155,7 @@ test("structured cards survive rewritten narrative and reload", async ({
     page.getByText("Narrative wording changed after search."),
   ).toBeVisible()
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   await expect(cards.getByText("Fixture Central Hotel")).toBeVisible()
 })
 
@@ -368,7 +368,7 @@ test("three requested activities match the response and persisted cards", async 
   await page.reload()
   await page
     .getByRole("button", {
-      name: "Count City",
+      name: "Count City Activities",
       exact: true,
     })
     .click()
@@ -477,7 +477,7 @@ test("nearby arrival airports compare real fares and ground distance", async ({
   await expect(cards.getByText(/driving miles/).first()).toBeVisible()
   await expect(cards.getByText(/lower airfare than SBP/).first()).toBeVisible()
   await page.reload()
-  await page.getByRole("button", { name: "DFW → SBP", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → SBP\b/ }).click()
   await expect(cards.getByText(/LAX · Los Angeles/)).toBeVisible()
 })
 
@@ -507,7 +507,7 @@ test("flight explanation and nearby dates remain grounded after reload", async (
   expect(why.response).toContain("Option 1")
   expect(why.response).toContain("USD 240.00")
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   await expect(page.getByText("Nearby travel dates")).toBeVisible()
 })
 
@@ -524,7 +524,7 @@ test("hotel failure keeps flights and retries hotels after reload", async ({
   expect(partial.partial_search.flights).toHaveLength(1)
   await expect(page.getByRole("button", { name: "Retry hotels" })).toBeVisible()
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const response = page.waitForResponse((reply) =>
     reply.url().endsWith("/agent/prompt/stream"),
   )
@@ -565,7 +565,7 @@ test("explains a retained trip after reload and does not leak it to a new chat",
   const found = await send(page, `${start} to ${end}`)
   expect(found.recommendation.version).toBe(2)
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const explained = await send(page, "Why this one?")
   expect(explained.recommendation).toEqual(found.recommendation)
   await expect(page.getByText("Why this trip?", { exact: true })).toBeVisible()
@@ -592,7 +592,7 @@ test("keeps the selected flight while changing only the hotel after reload", asy
   expect(first.recommendation.hotel.name).toBe("Fixture Central Hotel")
   const flightId = first.recommendation.flight.id
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const swapped = await send(page, "Keep the flights, change the hotel")
   expect(swapped.recommendation.flight.id).toBe(flightId)
   expect(swapped.recommendation.hotel.name).toBe("Fixture Riverside Hotel")
@@ -629,7 +629,7 @@ test("clarifies, searches real agents, reloads and corrects the destination", as
   await expect(page.getByText(/Fixture Central Hotel/).first()).toBeVisible()
   await expect(page.getByText(/Fixture City Museum/).first()).toBeVisible()
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const corrected = await send(page, "Actually Boston.")
   expect(corrected.conversation_id).toBe(first.conversation_id)
   expect(corrected.trip_state).toMatchObject({
@@ -734,11 +734,11 @@ test("trip details reflect clarification, and edits require review in the active
   await summary.getByRole("button", { name: "Change dates" }).click()
   await page.getByRole("button", { name: "New trip", exact: true }).click()
   await expect(summary).toHaveCount(0)
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   await expect(latestResult).toContainText("2 adults, 1 child")
   await expect(dateReview).toHaveCount(0)
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   await expect(latestResult).toContainText("DFW → JFK")
   await expect(latestResult).toContainText("2 adults, 1 child")
 })
@@ -755,14 +755,14 @@ test("a late answer stays with its chat and new chats start without trip context
   )
   await page.getByRole("textbox").fill("Plan Tokyo.")
   await page.getByRole("textbox").press("Enter")
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const tokyo = await observedStreamResult(page, await response)
   expect(tokyo.trip_state.destination).toBe("NRT")
   expect(tokyo.trip_state.origin).toBeFalsy()
   await expect(
     page.getByText(/What date would you like to leave/),
   ).toBeVisible()
-  await page.getByRole("button", { name: "NRT", exact: true }).click()
+  await page.getByRole("button", { name: /^NRT\b/ }).click()
   await expect(page.getByText(/Where will you be flying from/)).toBeVisible()
   await expect(page.getByText(/What date would you like to leave/)).toHaveCount(
     0,
@@ -776,7 +776,7 @@ test("deleting a chat clears the browser and permanently deletes its server memo
   await page.goto("/")
   const result = await send(page, "Plan Tokyo.")
   await page.getByRole("button", { name: "New trip", exact: true }).click()
-  await page.getByRole("button", { name: "NRT", exact: true }).focus()
+  await page.getByRole("button", { name: /^NRT\b/ }).focus()
   await page.keyboard.press("Tab")
   const menu = page.getByRole("button", { name: "Trip actions: NRT" })
   await expect(menu).toBeFocused()
@@ -788,9 +788,7 @@ test("deleting a chat clears the browser and permanently deletes its server memo
   await expect(confirmation).toHaveAccessibleDescription(/NRT/)
   await confirmation.getByRole("button", { name: "Delete trip" }).click()
   await expect(page.getByRole("button", { name: "New trip" })).toBeFocused()
-  await expect(
-    page.getByRole("button", { name: "NRT", exact: true }),
-  ).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^NRT\b/ })).toHaveCount(0)
   await page.reload()
   await expect(page.getByText("No saved trips yet")).toBeVisible()
   const retry = await request.post(`${api}/agent/prompt`, {
@@ -862,7 +860,7 @@ test("budget survives corrections and reload, can be revised and removed", async
     page.getByRole("region", { name: "Budget assessment" }).last(),
   ).toContainText("USD 40.00 over")
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   await expect(
     page.getByRole("region", { name: "Budget assessment" }).last(),
   ).toContainText("USD 40.00 over")
@@ -918,7 +916,7 @@ test("family counts survive clarification and reload and change quoted totals", 
       .getByText(/2 adults, 1 child/),
   ).toBeVisible()
   await page.reload()
-  await page.getByRole("button", { name: "DFW → JFK", exact: true }).click()
+  await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const correction = await send(page, "Actually Boston")
   expect(correction.trip_state).toMatchObject({
     destination: "BOS",

@@ -1,49 +1,37 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { acceptsDevFinding } from "./audit-dependencies.mjs"
+import { verifyAudit } from "./audit-dependencies.mjs"
 
-test("the temporary audit exception applies only to the pinned dev advisory", () => {
-  const picomatch = "node_modules/picomatch"
-  const vite = "node_modules/vite"
-  const packages = {
-    [picomatch]: { version: "4.0.7", dev: true },
-    [vite]: { dev: true },
+const clean = {
+  auditReportVersion: 2,
+  vulnerabilities: {},
+  metadata: { vulnerabilities: { total: 0 } },
+}
+
+test("only successful and complete clean reports pass", () => {
+  verifyAudit(clean, 0)
+  for (const status of [1, null]) {
+    assert.throws(() => verifyAudit(clean, status), /command failed/)
   }
+  for (const report of [
+    null,
+    {},
+    { ...clean, error: "registry unavailable" },
+    { ...clean, vulnerabilities: [] },
+    { ...clean, vulnerabilities: { vite: {} } },
+    { ...clean, metadata: {} },
+  ]) {
+    assert.throws(() => verifyAudit(report, 0), /complete report/)
+  }
+})
+
+test("even development findings and previously exempt packages fail", () => {
   const report = {
-    vulnerabilities: {
-      picomatch: {
-        nodes: [picomatch],
-        via: [
-          {
-            name: "picomatch",
-            url: "https://github.com/advisories/GHSA-fc5q-39xc-vjpf",
-          },
-        ],
-      },
-      vite: { nodes: [vite], via: ["picomatch"] },
-    },
+    ...clean,
+    vulnerabilities: { picomatch: { nodes: ["node_modules/picomatch"] } },
+    metadata: { vulnerabilities: { total: 1 } },
   }
-  assert.equal(acceptsDevFinding(report, packages, "2026-11-17"), true)
-  assert.equal(acceptsDevFinding(report, packages, "2026-11-24"), false)
-  assert.equal(
-    acceptsDevFinding(
-      report,
-      { ...packages, [picomatch]: { version: "4.0.7" } },
-      "2026-11-17",
-    ),
-    false,
-  )
-  assert.equal(
-    acceptsDevFinding(
-      report,
-      { ...packages, [picomatch]: { version: "4.0.6", dev: true } },
-      "2026-11-17",
-    ),
-    false,
-  )
-  report.vulnerabilities.vite.via.push({
-    name: "vite",
-    url: "https://example.test/new-advisory",
-  })
-  assert.equal(acceptsDevFinding(report, packages, "2026-11-17"), false)
+  for (const status of [0, 1]) {
+    assert.throws(() => verifyAudit(report, status), /found vulnerabilities/)
+  }
 })

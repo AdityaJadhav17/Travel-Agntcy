@@ -217,7 +217,7 @@ export default function Sidebar({
           </button>
         </div>
       )}
-      <div className="p-3">
+      <div className="p-4">
         <button
           type="button"
           ref={newTrip}
@@ -225,9 +225,9 @@ export default function Sidebar({
             if (isMobile) closeDrawer()
             onNewChat()
           }}
-          className={`flex min-h-11 w-full items-center gap-2 rounded-lg border border-travel-control px-3 text-sm font-semibold text-travel-text hover:bg-travel-selected ${focusRing}`}
+          className={`flex min-h-11 w-full items-center gap-2 rounded-lg bg-travel-accent-soft px-3 text-sm font-semibold text-travel-accent hover:bg-travel-selected ${focusRing}`}
         >
-          <Plus aria-hidden="true" className="size-4 text-travel-accent" />
+          <Plus aria-hidden="true" className="size-4" />
           New trip
         </button>
       </div>
@@ -235,7 +235,7 @@ export default function Sidebar({
         aria-label="Recent trips"
         className="flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
       >
-        <h2 className="px-3 py-2 text-sm font-semibold text-travel-text">
+        <h2 className="px-3 py-2 text-xs font-semibold tracking-widest text-travel-muted uppercase">
           Recent trips
         </h2>
         {chatHistory.length === 0 && (
@@ -254,7 +254,6 @@ export default function Sidebar({
               {trips.map((chat) => {
                 const { title, dates, details } = tripLabel(chat)
                 const selected = currentChatId === chat.id
-                const detailId = `trip-details-${chat.id}`
                 return (
                   <li
                     key={chat.id}
@@ -263,8 +262,6 @@ export default function Sidebar({
                     <button
                       type="button"
                       aria-current={selected ? "true" : undefined}
-                      aria-label={title}
-                      aria-describedby={dates || details ? detailId : undefined}
                       onClick={() => {
                         if (isMobile) closeDrawer()
                         onSelectChat(chat.id)
@@ -275,10 +272,7 @@ export default function Sidebar({
                         {title}
                       </span>
                       {(dates || details) && (
-                        <span
-                          id={detailId}
-                          className="w-full text-xs text-travel-muted"
-                        >
+                        <span className="w-full text-xs text-travel-muted">
                           {dates && <span className="block">{dates}</span>}
                           {details && <span className="block">{details}</span>}
                         </span>
@@ -286,7 +280,7 @@ export default function Sidebar({
                     </button>
                     <div className="trip-row-actions absolute top-0 right-0">
                       <ActionMenu
-                        label={`Trip actions: ${title}`}
+                        label={`Trip actions: ${[title, dates, details].filter(Boolean).join(", ")}`}
                         icon={
                           <Ellipsis aria-hidden="true" className="size-4" />
                         }

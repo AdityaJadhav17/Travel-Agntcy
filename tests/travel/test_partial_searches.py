@@ -108,3 +108,31 @@ def test_retry_snapshot_skips_unverifiable_flights_and_expires_after_two_attempt
     assert len(saved["flights"]) == 1
     assert saved["flights"][0]["itinerary"]["airline"] == "Fixture Air"
     assert retain_flights([flight], params, params.end_date, "error", attempts=2) is None
+
+
+def test_retry_keeps_only_first_five_valid_itineraries():
+    params = trip()
+    flight, _ = quotes(params)
+    flights = [{**flight, "airline": f"Air {i}"} for i in range(7)]
+    saved = retain_flights(flights, params, params.end_date, "empty")
+    assert [item["itinerary"]["airline"] for item in saved["flights"]] == [f"Air {i}" for i in range(5)]
+
+
+def test_partial_retry_handles_invalid_stale_and_unavailable_quotes(monkeypatch):
+    params = trip()
+    params.accommodation_type = "hotel"
+    flight, hotel = quotes(params)
+    hostel = dict(hotel, property_type="hostel", accommodation_evidence_source="provider")
+    flights, _ = install(monkeypatch, [], [RuntimeError("offline"), [hostel]])
+    graph = TravelGraph()
+    saved = retain_flights([flight], params, params.end_date, "empty")
+    assert asyncio.run(graph._retry_hotels_node({}))["partial_search"] is None
+    for _ in range(2):
+        result = asyncio.run(graph._retry_hotels_node({"partial_search": saved}))
+        assert result["retry_hotels"]
+    flights.side_effect = [RuntimeError("offline"), []]
+    for minutes in [5, -10, -10]:
+        saved["searched_at"] = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
+        result = asyncio.run(graph._retry_hotels_node({"partial_search": saved}))
+        assert result["partial_search"] is None and "offline" not in result["full_response"]
+    assert flights.await_count == 2

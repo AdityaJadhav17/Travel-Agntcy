@@ -13,6 +13,7 @@ export interface SavedFlight {
   returnDate: string
   adults: number
   children: number
+  childrenAges?: number[]
   outbound: FlightLeg
   returned: FlightLeg | null
   fare: number
@@ -28,7 +29,9 @@ function copyLeg(leg: FlightLeg): FlightLeg {
     stops: leg.stops,
     duration_minutes: leg.duration_minutes,
     connections: leg.connections,
+    departure_airport: leg.departure_airport,
     arrival_airport: leg.arrival_airport,
+    flight_numbers: leg.flight_numbers,
   }
 }
 
@@ -57,7 +60,7 @@ export function createSavedFlight(
   } = {},
 ): SavedFlight | null {
   const quote = {
-    origin: result.origin_airport || result.origin,
+    origin: flight.departure_airport || result.origin_airport || result.origin,
     destination,
     departureDate: departureDay(flight, departureDate),
     returnDate: result.is_one_way
@@ -65,6 +68,10 @@ export function createSavedFlight(
       : departureDay(flight.return_flight, returnDate),
     adults: result.adults,
     children: result.children,
+    childrenAges:
+      result.children_ages?.length === result.children
+        ? result.children_ages
+        : undefined,
     outbound: copyLeg(flight),
     returned: result.is_one_way ? null : flight.return_flight,
     fare,
@@ -128,6 +135,10 @@ function isSavedQuote(value: unknown): value is SavedQuote {
     isCount(value.adults) &&
     value.adults > 0 &&
     isCount(value.children) &&
+    (value.childrenAges === undefined ||
+      (Array.isArray(value.childrenAges) &&
+        value.childrenAges.length === value.children &&
+        value.childrenAges.every((age) => isCount(age) && age <= 17))) &&
     isLeg(value.outbound) &&
     (value.returned === null || isLeg(value.returned)) &&
     typeof value.fare === "number" &&

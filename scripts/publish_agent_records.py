@@ -108,7 +108,7 @@ class OASFUtil:
         self.connect()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, _exc_type, _exc_val, _exc_tb):
         """Context manager exit - closes gRPC connection."""
         if self._managed_context:
             self.close()
@@ -163,22 +163,6 @@ class OASFUtil:
 
         return response.is_valid, list(response.errors)
     
-    def _dir_sdk_record_to_oasf_sdk_record(self, record: core_v1.Record) -> Struct:
-        """
-        Convert core_v1.Record to OASF record Struct.
-
-        Args:
-            record: core_v1.Record instance
-
-        Returns:
-            Protobuf Struct representation of the OASF record
-        """
-        record_dict = json.loads(MessageToJson(record.data))
-        record_struct = Struct()
-        record_struct.update(record_dict)
-
-        return record_struct
-
     def a2a_to_oasf(self, agent_card: AgentCard, output_file: Optional[str] = None) -> core_v1.Record:
         """
         Translate an A2A AgentCard to an OASF record.

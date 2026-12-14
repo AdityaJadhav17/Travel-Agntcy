@@ -99,3 +99,27 @@ def test_arrival_intent_is_not_departure_airport_intent():
     assert detect("Can you find cheaper flights to nearby airports to SBP?")
     assert detect("Compare nearby arrival airports")
     assert not detect("Search departure airports near DFW")
+
+
+def test_directions_timeout_preserves_fare_comparison(monkeypatch):
+    trip = params()
+    async def flights(origin, code, *args, **kwargs):
+        return [quote(code, 250, trip)]
+    monkeypatch.setattr("agents.supervisors.travel.graph.graph.get_flights_via_a2a", flights)
+    monkeypatch.setattr("agents.supervisors.travel.graph.graph.driving_route_from_airport", AsyncMock(side_effect=TimeoutError()))
+    result = asyncio.run(TravelGraph()._handle_nearby_airport_search(trip))
+    alternatives = result["travel_result"]["airport_alternatives"]
+    assert alternatives and all(option["driving_miles"] is None for option in alternatives)
+
+
+def test_one_way_comparison_ignores_unpriced_quotes(monkeypatch):
+    trip = params()
+    trip.is_one_way = True
+    trip.end_date = None
+
+    async def flights(origin, code, *args, **kwargs):
+        return [dict(quote(code, 150, trip), currency="EUR", return_flight=None)]
+
+    monkeypatch.setattr("agents.supervisors.travel.graph.graph.get_flights_via_a2a", flights)
+    result = asyncio.run(TravelGraph()._handle_nearby_airport_search(trip))
+    assert "couldn't verify" in result["full_response"]

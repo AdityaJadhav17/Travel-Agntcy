@@ -1,11 +1,13 @@
+import TripDialog from "./TripDialog"
 import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
-import { Bookmark } from "lucide-react"
+import { Bookmark, ChevronRight } from "lucide-react"
 import {
   createSavedFlight,
   readSavedFlights,
@@ -15,10 +17,17 @@ import {
 } from "@/stores/savedFlights"
 import type { FlightCard, TravelResult } from "@/types/travelResult"
 import { formatTripDates } from "@/types/tripContext"
-import { formatFare } from "@/utils/flightDisplay"
+import { formatFare, formatFlightSchedule } from "@/utils/flightDisplay"
+import { flightSearchUrl } from "@/utils/flightSearchUrl"
+import {
+  checkSavedFare,
+  fareCheckUnavailableReason,
+  hasDifferentSavedAirports,
+} from "@/utils/savedFareCheck"
 import { FlightConnections, LegSchedule } from "./FlightOptionCard"
 
 const SavedFlightsContext = createContext<{
+  tripId: string
   flights: SavedFlight[]
   status: string
   error: boolean
@@ -98,6 +107,7 @@ export function SavedFlightsProvider({
       value={
         tripId && stored.tripId === tripId
           ? {
+              tripId,
               flights: stored.flights,
               status: stored.status,
               error: stored.error,
@@ -160,7 +170,7 @@ export function SaveFlightButton({
         if (isSaved) saved.remove(snapshot.id)
         else saved.save(snapshot)
       }}
-      className={actionClasses}
+      className={actionClasses + (isSaved ? " bg-travel-accent-soft" : "")}
     >
       <Bookmark
         aria-hidden="true"
@@ -181,7 +191,216 @@ const checkedDate = new Intl.DateTimeFormat(undefined, {
   timeZoneName: "short",
 })
 
-export function SavedFlightsPanel() {
+const fareNotice = "Saved quotes can change in price or availability."
+
+function priceBasis(flight: SavedFlight) {
+  if (flight.priceScope === "requested_party") return "Total for the party"
+  if (flight.priceScope === "per_traveler") return "Per traveler"
+  return "Price basis unavailable"
+}
+
+function SavedFareActions({ flight }: { flight: SavedFlight }) {
+  const [result, setResult] = useState<
+    | Awaited<ReturnType<typeof checkSavedFare>>
+    | { status: "checking" | "failed" }
+    | null
+  >(null)
+  const request = useRef<AbortController | null>(null)
+  const unavailableReason = fareCheckUnavailableReason(flight)
+  const searchUrl = hasDifferentSavedAirports(flight)
+    ? null
+    : flightSearchUrl({ ...flight, returnDate: flight.returnDate || null })
+
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function checkFare() {
+    if (unavailableReason || request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setResult({ status: "checking" })
+    try {
+      const current = await checkSavedFare(flight, controller.signal)
+      if (!controller.signal.aborted) setResult(current)
+    } catch {
+      if (!controller.signal.aborted) setResult({ status: "failed" })
+    } finally {
+      if (request.current === controller) request.current = null
+    }
+  }
+
+  const checking = result?.status === "checking"
+
+  return (
+    <div className="space-y-2 border-t border-travel-border pt-3">
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        {!unavailableReason && (
+          <button
+            type="button"
+            className={`${actionClasses} disabled:opacity-60`}
+            onClick={checkFare}
+            disabled={checking}
+          >
+            {checking
+              ? "Checking fare…"
+              : result?.status === "failed"
+                ? "Retry fare check"
+                : "Check current fare"}
+          </button>
+        )}
+        {searchUrl && (
+          <a
+            className={actionClasses}
+            href={searchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Search on Google Flights
+          </a>
+        )}
+      </div>
+      <div aria-live="polite" className="text-xs text-travel-muted">
+        {unavailableReason}
+        {result?.status === "failed" && "Fare check failed. Please try again."}
+        {result?.status === "unconfirmed" &&
+          "Could not confirm this saved itinerary in the current search."}
+        {result?.status === "matched" && (
+          <p className="text-sm text-travel-text">
+            <strong>Current fare {formatFare(result.fare)}</strong> ·{" "}
+            {priceBasis(flight)}
+          </p>
+        )}
+        {(result?.status === "matched" || result?.status === "unconfirmed") && (
+          <p>
+            Current search checked{" "}
+            <time dateTime={result.checkedAt}>
+              {checkedDate.format(new Date(result.checkedAt))}
+            </time>
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function SavedItinerary({
+  flight,
+  remove,
+}: {
+  flight: SavedFlight
+  remove: (id: string) => void
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div>
+          <h3 className="text-sm font-semibold text-travel-text">
+            {flight.origin} → {flight.destination}
+          </h3>
+          <p className="text-xs text-travel-muted">
+            {[
+              formatTripDates(flight.departureDate, flight.returnDate),
+              flight.returned ? "Round trip" : "One-way",
+              `${flight.adults + flight.children} ${flight.adults + flight.children === 1 ? "traveler" : "travelers"}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        <div className="text-sm text-travel-text">
+          <span className="font-semibold">
+            Quoted {formatFare(flight.fare)}
+          </span>
+          {" · "}
+          {priceBasis(flight)}
+        </div>
+      </div>
+      <LegSchedule leg={flight.outbound} label="Outbound" showAirline />
+      {flight.returned && (
+        <div className="space-y-1">
+          <p className="text-xs text-travel-muted">
+            {flight.destination} →{" "}
+            {flight.returned.arrival_airport || flight.origin}
+          </p>
+          <LegSchedule leg={flight.returned} label="Return" showAirline />
+        </div>
+      )}
+      <FlightConnections leg={flight.outbound} returned={flight.returned} />
+      <SavedFareActions flight={flight} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-travel-muted">
+          Fare checked{" "}
+          <time dateTime={flight.checkedAt}>
+            {checkedDate.format(new Date(flight.checkedAt))}
+          </time>
+        </p>
+        <button
+          type="button"
+          className={actionClasses}
+          onClick={() => remove(flight.id)}
+        >
+          Remove saved option
+        </button>
+      </div>
+    </>
+  )
+}
+
+function compactSummary(flight: SavedFlight) {
+  const price = formatFare(flight.fare)
+  const basis =
+    flight.priceScope === "requested_party"
+      ? `${price} for ${flight.adults + flight.children}`
+      : flight.priceScope === "per_traveler"
+        ? `${price} per traveler`
+        : `${price} (basis unavailable)`
+  const arrival = formatFlightSchedule(flight.outbound.arrival_time)
+  return [
+    flight.outbound.airline || flight.destination,
+    basis,
+    arrival.date && `Arrives ${arrival.date}`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+function CompactSavedFlight({
+  flight,
+  remove,
+}: {
+  flight: SavedFlight
+  remove: (id: string) => void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  return (
+    <>
+      <button
+        type="button"
+        ref={trigger}
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm font-medium text-travel-text hover:bg-travel-selected"
+      >
+        {compactSummary(flight)}
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+      </button>
+      <TripDialog dialog={dialog} trigger={trigger} title="Saved itinerary">
+        <article className="space-y-3">
+          <p className="text-xs text-travel-muted">{fareNotice}</p>
+          <SavedItinerary
+            flight={flight}
+            remove={(id) => {
+              dialog.current?.close()
+              remove(id)
+            }}
+          />
+        </article>
+      </TripDialog>
+    </>
+  )
+}
+
+export function SavedFlightsPanel({ compact }: { compact: boolean }) {
   const saved = useContext(SavedFlightsContext)
   if (!saved) return null
 
@@ -196,6 +415,25 @@ export function SavedFlightsPanel() {
     </p>
   )
   if (!saved.flights.length) return status
+  if (compact)
+    return (
+      <section
+        aria-label="Saved flights"
+        className="mx-4 mt-2 max-h-[clamp(5rem,24dvh,12rem)] shrink-0 overflow-y-auto rounded-lg border border-travel-border bg-travel-surface"
+      >
+        {status}
+        <h2 className="px-3 pt-2 text-xs text-travel-muted">
+          Saved flights ({saved.flights.length})
+        </h2>
+        {saved.flights.map((flight) => (
+          <CompactSavedFlight
+            key={JSON.stringify([saved.tripId, flight.id])}
+            flight={flight}
+            remove={saved.remove}
+          />
+        ))}
+      </section>
+    )
   return (
     <div className="mx-auto w-full max-w-[928px] px-4 pt-2 sm:px-6">
       {status}
@@ -207,74 +445,13 @@ export function SavedFlightsPanel() {
           aria-label="Saved flights"
           className="max-h-[40dvh] space-y-2 overflow-y-auto border-t border-travel-border p-3"
         >
-          <p className="text-xs text-travel-muted">
-            Saved quotes can change in price or availability.
-          </p>
+          <p className="text-xs text-travel-muted">{fareNotice}</p>
           {saved.flights.map((flight) => (
             <article
-              key={flight.id}
+              key={JSON.stringify([saved.tripId, flight.id])}
               className="space-y-3 rounded-lg border border-travel-border p-3"
             >
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <div>
-                  <h3 className="text-sm font-semibold text-travel-text">
-                    {flight.origin} → {flight.destination}
-                  </h3>
-                  <p className="text-xs text-travel-muted">
-                    {[
-                      formatTripDates(flight.departureDate, flight.returnDate),
-                      flight.returned ? "Round trip" : "One-way",
-                      `${flight.adults + flight.children} ${flight.adults + flight.children === 1 ? "traveler" : "travelers"}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                <div className="text-sm text-travel-text">
-                  <span className="font-semibold">
-                    Quoted {formatFare(flight.fare)}
-                  </span>
-                  {" · "}
-                  {flight.priceScope === "requested_party"
-                    ? "Total for the party"
-                    : flight.priceScope === "per_traveler"
-                      ? "Per traveler"
-                      : "Price basis unavailable"}
-                </div>
-              </div>
-              <LegSchedule leg={flight.outbound} label="Outbound" showAirline />
-              {flight.returned && (
-                <div className="space-y-1">
-                  <p className="text-xs text-travel-muted">
-                    {flight.destination} →{" "}
-                    {flight.returned.arrival_airport || flight.origin}
-                  </p>
-                  <LegSchedule
-                    leg={flight.returned}
-                    label="Return"
-                    showAirline
-                  />
-                </div>
-              )}
-              <FlightConnections
-                leg={flight.outbound}
-                returned={flight.returned}
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-travel-muted">
-                  Fare checked{" "}
-                  <time dateTime={flight.checkedAt}>
-                    {checkedDate.format(new Date(flight.checkedAt))}
-                  </time>
-                </p>
-                <button
-                  type="button"
-                  className={actionClasses}
-                  onClick={() => saved.remove(flight.id)}
-                >
-                  Remove saved option
-                </button>
-              </div>
+              <SavedItinerary flight={flight} remove={saved.remove} />
             </article>
           ))}
         </section>
