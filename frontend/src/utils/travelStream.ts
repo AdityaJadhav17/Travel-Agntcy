@@ -42,9 +42,46 @@ export class TravelStreamError extends Error {
     message: string,
     options?: ErrorOptions,
     readonly retryable = true,
+    readonly retryAt?: number,
   ) {
     super(message, options)
   }
+}
+
+function canRetrySearch(status: number) {
+  return status === 408 || status === 429 || status >= 500
+}
+
+export function searchFailure(response: Response) {
+  const status = response.status
+  const messages: Record<number, string> = {
+    401: "Your session expired. Sign in to continue.",
+    403: "This search was blocked. Refresh the page and sign in again.",
+    408: "The search timed out. Your request is saved here.",
+    409: "This trip has changed. Start a new trip with your route and dates.",
+    413: "Your request is too long. Shorten it and try again.",
+    422: "Check your route, dates and travelers, then send your request again.",
+    429: "Too many searches. Wait a moment before retrying.",
+    503: "Travel search is temporarily unavailable. Your request is saved here.",
+  }
+  const header = response.headers.get("Retry-After")
+  const now = Date.now()
+  const deadline =
+    header && /^\d+$/.test(header)
+      ? now + Number(header) * 1000
+      : Date.parse(header || "")
+  const retryAt =
+    deadline > now && deadline - now <= 86400000 ? deadline : undefined
+  const retryable = canRetrySearch(status) || response.ok
+  const fallback = retryable
+    ? "The travel service could not complete the search. Try again shortly."
+    : "The travel service could not accept this request. Check your details and try again."
+  return new TravelStreamError(
+    messages[status] ?? fallback,
+    undefined,
+    retryable,
+    retryAt,
+  )
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -193,7 +230,8 @@ export class TravelStream {
                 event.message ||
                   "Travel search failed. Please retry your last message.",
                 undefined,
-                false,
+                typeof event.status !== "number" ||
+                  canRetrySearch(event.status),
               ),
             }
           } else {

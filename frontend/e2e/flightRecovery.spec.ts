@@ -199,6 +199,7 @@ test("checking a saved fare uses its original search, retries, and keeps the ori
   await expect(saved.getByText("Quoted $413", { exact: true })).toBeVisible()
   await saved.getByRole("button", { name: "Retry fare check" }).click()
   await expect(saved.getByText(/Current fare \$487/)).toBeVisible()
+  await expect(saved.getByText("Up $74 from your saved fare")).toBeVisible()
   await expect(saved.getByText(/Current fare \$315/)).toHaveCount(0)
   await expect(saved.locator(`time[datetime="${currentAt}"]`)).toBeVisible()
 

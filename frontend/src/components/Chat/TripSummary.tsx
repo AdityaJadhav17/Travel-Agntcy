@@ -281,7 +281,9 @@ export default function TripSummary({
       aria-label="Trip details"
       className="mb-1.5 w-full text-sm text-travel-muted"
     >
-      {(showDetails || (expanded && !compact)) && details}
+      {(showDetails || (expanded && !compact)) && (
+        <div className="trip-context">{details}</div>
+      )}
       <div className="flex items-center justify-between gap-2">
         {composerLabel}
         {(flight || hotel) && (

@@ -173,11 +173,18 @@ test("saved fares stay with their trip through later searches and reload", async
   })
   await expect(summary).toBeVisible()
   await expect(snapshot).toBeHidden()
-  await summary.press("Enter")
+  const trigger = saved.getByRole("button", {
+    name: /^Saved flights .*Snapshot Air/,
+  })
+  await trigger.press("Enter")
   const itinerary = page.getByRole("dialog", { name: "Saved itinerary" })
   await expect(
     itinerary.getByText("Return Air", { exact: false }).first(),
   ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(trigger).toBeFocused()
+  await entry.click()
+  await expect(itinerary).toBeVisible()
   await itinerary.getByRole("button", { name: "Remove saved option" }).click()
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(entry).toHaveCount(0)

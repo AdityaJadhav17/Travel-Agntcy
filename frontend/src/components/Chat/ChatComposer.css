@@ -1,6 +1,7 @@
 .travel-composer {
   background: var(--travel-surface);
   border-color: var(--travel-control);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 6%);
 }
 
 .travel-composer:focus-within {
@@ -150,7 +151,7 @@ body[data-theme="light"] .postmark {
     width: auto;
   }
   .trip-starter .example-route,
-  .trip-starter .example-arrow {
+  .trip-starter .example-edit {
     display: none;
   }
   @media (max-width: 410px) {
@@ -175,9 +176,44 @@ body[data-theme="light"] .postmark {
     width: 5rem;
   }
 }
-.travel-composer,
+/* Use the space left by the sidebar, including on tablets. */
+@media (min-height: 540px) {
+  @container (min-width: 42rem) {
+    .trip-examples {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+    .trip-examples p {
+      grid-column: 1 / -1;
+      margin: 0;
+    }
+    .trip-starter {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 0.25rem 0.625rem;
+      padding: 0.875rem;
+      border: 1px solid var(--travel-border);
+      border-radius: 1rem;
+      background-color: var(--travel-surface);
+    }
+    .trip-starter:is(:hover:enabled, [aria-pressed="true"]) {
+      border-color: var(--travel-accent);
+      background-color: var(--travel-accent-soft);
+    }
+    .trip-starter span {
+      width: auto;
+    }
+    .trip-starter .example-route {
+      grid-column: 2 / -1;
+    }
+    .example-edit {
+      grid-area: 1 / 3;
+    }
+  }
+}
 .travel-offer {
-  box-shadow: 0 3px 12px rgb(8 33 43 / 5%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 4%);
 }
 .travel-progress::before {
   content: "";
@@ -207,5 +243,31 @@ body[data-theme="light"] .postmark {
   }
   to {
     box-shadow: 0 0 0 0.45rem transparent;
+  }
+}
+
+/* Keep the itinerary visible above the keyboard in short landscape windows. */
+@media (min-width: 540px) and (max-height: 539px) {
+  .compact-trip-composer {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block: 0;
+  }
+  .compact-trip-composer > section {
+    width: auto;
+    margin: 0;
+  }
+  .compact-trip-composer > section > .trip-context,
+  .compact-trip-composer > section > div > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .compact-trip-composer .travel-composer {
+    flex: 1;
+    min-width: 0;
   }
 }

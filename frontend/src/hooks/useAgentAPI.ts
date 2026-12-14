@@ -10,6 +10,7 @@ import { signalAuthExpired } from "@/utils/authSession"
 
 import {
   readTravelStream,
+  searchFailure,
   TravelStreamError,
   type ApiResponse,
   type TravelStreamEvent,
@@ -49,6 +50,7 @@ export const useAgentAPI = (): UseAgentAPIReturn => {
     onTimingId?: (timingId: string | null) => void,
   ): Promise<ApiResponse> => {
     const controller = new AbortController()
+    const timeout = AbortSignal.timeout(120_000)
     streamControllers.current.set(conversationId, controller)
     try {
       const response = await fetch(`${travelApiUrl}/agent/prompt/stream`, {
@@ -59,20 +61,20 @@ export const useAgentAPI = (): UseAgentAPIReturn => {
           conversation_id: conversationId,
           request_id: requestId,
         }),
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, timeout]),
         credentials: "include",
       })
       onTimingId?.(response.headers.get("X-Travel-Timing-Id"))
       if (!response.ok || !response.body) {
         if (response.status === 401) signalAuthExpired()
-        throw new TravelStreamError(
-          `Travel service returned HTTP ${response.status}.`,
-          undefined,
-          response.status >= 500 || response.status === 429 || response.ok,
-        )
+        throw searchFailure(response)
       }
       return await readTravelStream(response.body, onEvent)
     } catch (error) {
+      if (timeout.aborted && !controller.signal.aborted)
+        throw new TravelStreamError(
+          "This search took too long. You can retry or edit your request.",
+        )
       if (error instanceof TravelStreamError || controller.signal.aborted)
         throw error
       throw new TravelStreamError(

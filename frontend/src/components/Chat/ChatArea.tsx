@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  **/
 
-import React, { useId, useRef, useLayoutEffect } from "react"
+import React, { useId, useLayoutEffect } from "react"
 import type { TripContext } from "@/types/tripContext"
 import {
   ArrowUp,
-  ArrowUpRight,
+  Pencil,
   Square,
   PlaneTakeoff,
   BedDouble,
@@ -17,6 +17,7 @@ import TripSummary from "./TripSummary"
 import "./ChatComposer.css"
 
 interface ChatAreaProps {
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>
   content: string
   setContent: (draft: string) => void
   compact: boolean
@@ -70,6 +71,7 @@ function composerPlaceholder(trip: TripContext | null | undefined) {
 }
 
 const ChatArea: React.FC<ChatAreaProps> = ({
+  textareaRef,
   content,
   setContent,
   compact,
@@ -83,13 +85,12 @@ const ChatArea: React.FC<ChatAreaProps> = ({
   onStop,
 }) => {
   const inputId = useId()
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const textarea = textareaRef.current
     if (!textarea || CSS.supports("field-sizing", "content")) return
     textarea.style.height = "0"
     textarea.style.height = `${textarea.scrollHeight}px`
-  }, [content])
+  }, [content, textareaRef])
 
   const processMessage = () => {
     if (!isAgentLoading && content.trim() && onUserInput(content))
@@ -121,7 +122,9 @@ const ChatArea: React.FC<ChatAreaProps> = ({
       aria-label="Search starters"
       className="trip-examples mt-3 mb-auto pb-5 md:mt-8 md:mb-0 md:pb-0"
     >
-      <p className="mb-2 text-sm text-travel-muted">Edit an example</p>
+      <p className="mb-2 text-sm text-travel-muted">
+        Choose an example to edit
+      </p>
       {starters.map(({ label, draft, icon: Icon, example }) => (
         <button
           key={label}
@@ -142,9 +145,9 @@ const ChatArea: React.FC<ChatAreaProps> = ({
           <span className="example-route ml-auto text-right text-xs text-travel-muted sm:ml-0 sm:text-left sm:text-sm">
             {example}
           </span>
-          <ArrowUpRight
+          <Pencil
             aria-hidden="true"
-            className="example-arrow size-4 shrink-0 text-travel-muted group-hover:text-travel-accent sm:ml-auto"
+            className="example-edit size-3.5 shrink-0 text-travel-muted group-hover:text-travel-accent sm:ml-auto"
           />
         </button>
       ))}
@@ -152,7 +155,9 @@ const ChatArea: React.FC<ChatAreaProps> = ({
   )
 
   return (
-    <div className="flex w-full grow flex-col bg-travel-canvas py-2">
+    <div
+      className={`@container flex w-full grow flex-col bg-travel-canvas py-2 ${compact && trip ? "compact-trip-composer" : ""}`}
+    >
       {compact && examples}
       {trip ? (
         <TripSummary
@@ -167,7 +172,7 @@ const ChatArea: React.FC<ChatAreaProps> = ({
       ) : (
         <div className="mb-1.5">{label}</div>
       )}
-      <div className="travel-composer relative flex flex-col rounded-2xl border">
+      <div className="travel-composer relative flex flex-col rounded-[1.75rem] border">
         <textarea
           id={inputId}
           ref={textareaRef}
@@ -197,7 +202,7 @@ const ChatArea: React.FC<ChatAreaProps> = ({
             }}
             disabled={!onStop && !canSend}
             className={
-              "travel-composer-action flex h-11 items-center justify-center gap-2 rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-travel-accent motion-reduce:transition-none " +
+              "travel-composer-action flex h-11 items-center justify-center gap-2 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-travel-accent motion-reduce:transition-none " +
               (showSendLabel ? "px-4" : "w-11")
             }
           >

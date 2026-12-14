@@ -4,91 +4,10 @@
  **/
 
 import { useEffect, useId, useRef, useState } from "react"
-import { Ellipsis, Plus, Trash2, X } from "lucide-react"
+import { Ellipsis, Plus, Search, Trash2, X } from "lucide-react"
 import ActionMenu from "@/components/Navigation/ActionMenu"
-import type { ChatHistoryItem } from "@/stores/chatDisplay"
-import {
-  formatTripDates,
-  latestTripContext,
-  type TripContext,
-} from "@/types/tripContext"
-
-const searchLabels: Record<NonNullable<TripContext["search_type"]>, string> = {
-  flight_only: "Flights",
-  full_trip: "Full trip",
-  hotel_only: "Hotels",
-  activity_only: "Activities",
-}
-
-function tripLabel(chat: ChatHistoryItem) {
-  const trip = latestTripContext(chat.messages)
-  const fallback = chat.title.trim() || "Untitled trip"
-  if (!trip) return { title: fallback, dates: "", details: "" }
-
-  const localSearch =
-    trip.search_type === "hotel_only" || trip.search_type === "activity_only"
-  const title =
-    !localSearch && trip.origin && trip.destination
-      ? `${trip.origin} → ${trip.destination}`
-      : trip.destination || fallback
-  const firstDate =
-    trip.search_type === "hotel_only"
-      ? trip.hotel_check_in_date || trip.start_date
-      : trip.start_date || trip.hotel_check_in_date
-  const lastDate =
-    trip.search_type === "hotel_only"
-      ? trip.hotel_check_out_date || trip.end_date
-      : !localSearch && trip.is_one_way
-        ? ""
-        : trip.end_date || trip.hotel_check_out_date
-  const dates = formatTripDates(firstDate, lastDate)
-  const type = trip.search_type && searchLabels[trip.search_type]
-  const direction =
-    !localSearch && trip.is_one_way !== null
-      ? trip.is_one_way
-        ? "One-way"
-        : "Round trip"
-      : ""
-  return {
-    title,
-    dates,
-    details: [type, direction].filter(Boolean).join(" · "),
-  }
-}
-
-function calendarDay(date: Date) {
-  return (
-    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000
-  )
-}
-
-const groupNames = [
-  "Today",
-  "Yesterday",
-  "Previous 7 days",
-  "Previous 30 days",
-  "Older",
-]
-
-function tripGroups(history: ChatHistoryItem[]) {
-  const sorted = [...history].sort(
-    (a, b) => b.timestamp.getTime() - a.timestamp.getTime(),
-  )
-  if (sorted.length === 0) return []
-  if (sorted.length <= 5) return [{ name: "", trips: sorted }]
-  const today = calendarDay(new Date())
-  const groups = groupNames.map((name) => ({
-    name,
-    trips: [] as ChatHistoryItem[],
-  }))
-  for (const trip of sorted) {
-    const age = today - calendarDay(trip.timestamp)
-    const index =
-      age <= 0 ? 0 : age === 1 ? 1 : age <= 7 ? 2 : age <= 30 ? 3 : 4
-    groups[index].trips.push(trip)
-  }
-  return groups.filter(({ trips }) => trips.length > 0)
-}
+import type { ChatHistoryItem, ChatView } from "@/stores/chatDisplay"
+import { filterTrips, tripGroups, tripLabel } from "./tripHistory"
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-travel-accent"
@@ -165,6 +84,7 @@ export default function Sidebar({
   onSelectChat,
   onDeleteChat,
   chatHistory,
+  views,
   currentChatId,
   isMobile,
   onClose,
@@ -173,6 +93,7 @@ export default function Sidebar({
   onSelectChat: (chatId: string) => void
   onDeleteChat: (chatId: string) => Promise<boolean>
   chatHistory: ChatHistoryItem[]
+  views: ReadonlyMap<string, ChatView>
   currentChatId: string | null
   isMobile: boolean
   onClose: () => void
@@ -194,7 +115,19 @@ export default function Sidebar({
     drawer.current?.close()
     onClose()
   }
-  const groups = tripGroups(chatHistory)
+  const [query, setQuery] = useState("")
+  const search = useRef<HTMLInputElement>(null)
+  const filtered = filterTrips(chatHistory, query)
+  const groups = tripGroups(filtered)
+  function selectTrip(id: string) {
+    if (isMobile) closeDrawer()
+    setQuery("")
+    onSelectChat(id)
+  }
+  const clearSearch = () => {
+    setQuery("")
+    search.current?.focus()
+  }
 
   const sidebar = (
     <aside
@@ -223,22 +156,80 @@ export default function Sidebar({
           ref={newTrip}
           onClick={() => {
             if (isMobile) closeDrawer()
+            setQuery("")
             onNewChat()
           }}
-          className={`flex min-h-11 w-full items-center gap-2 rounded-lg bg-travel-accent-soft px-3 text-sm font-semibold text-travel-accent hover:bg-travel-selected ${focusRing}`}
+          className={`flex min-h-11 w-full items-center gap-2 rounded-xl bg-travel-raised px-3 text-sm font-semibold text-travel-text hover:bg-travel-selected ${focusRing}`}
         >
           <Plus aria-hidden="true" className="size-4" />
           New trip
         </button>
       </div>
+      {(chatHistory.length > 1 || query) && (
+        <div className="mx-4 mb-2 flex shrink-0 items-center rounded-lg border border-travel-control bg-travel-canvas pl-3 focus-within:ring-2 focus-within:ring-travel-accent">
+          <Search
+            aria-hidden="true"
+            className="size-4 shrink-0 text-travel-muted"
+          />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search trips"
+            placeholder="Search trips"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                e.preventDefault()
+                e.stopPropagation()
+                clearSearch()
+              }
+              if (
+                e.key === "Enter" &&
+                query.trim() &&
+                filtered.length === 1 &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault()
+                selectTrip(filtered[0].id)
+              }
+            }}
+            className="h-11 min-w-0 flex-1 bg-transparent px-2 text-base text-travel-text outline-none placeholder:text-travel-muted md:text-sm [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Clear trip search"
+              onClick={clearSearch}
+              className={`grid size-11 place-items-center text-travel-muted ${focusRing}`}
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          )}
+        </div>
+      )}
       <nav
         aria-label="Recent trips"
         className="flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
       >
-        <h2 className="px-3 py-2 text-xs font-semibold tracking-widest text-travel-muted uppercase">
-          Recent trips
+        <h2 className="px-3 py-2 text-sm font-medium text-travel-muted">
+          {query.trim() ? "Matching trips" : "Recent trips"}
         </h2>
-        {chatHistory.length === 0 && (
+        {query.trim() && (
+          <p
+            role="status"
+            className={
+              filtered.length
+                ? "sr-only"
+                : "px-3 py-2 text-sm text-travel-muted"
+            }
+          >
+            {filtered.length
+              ? filtered.length + " matching trips"
+              : "No matching trips. Try a city, airport code or month."}
+          </p>
+        )}
+        {!query.trim() && chatHistory.length === 0 && (
           <p className="px-3 py-2 text-sm text-travel-muted">
             No saved trips yet
           </p>
@@ -253,6 +244,15 @@ export default function Sidebar({
             <ul className="space-y-1">
               {trips.map((chat) => {
                 const { title, dates, details } = tripLabel(chat)
+                const phase = views.get(chat.id)?.phase
+                const progress =
+                  phase === "pending"
+                    ? "Searching…"
+                    : phase === "interrupted"
+                      ? "Retry available"
+                      : phase === "failed"
+                        ? "Search failed"
+                        : null
                 const selected = currentChatId === chat.id
                 return (
                   <li
@@ -261,20 +261,33 @@ export default function Sidebar({
                   >
                     <button
                       type="button"
+                      aria-description={progress ?? undefined}
                       aria-current={selected ? "true" : undefined}
-                      onClick={() => {
-                        if (isMobile) closeDrawer()
-                        onSelectChat(chat.id)
-                      }}
+                      onClick={() => selectTrip(chat.id)}
                       className={`flex min-h-11 w-full flex-col justify-center gap-0.5 rounded-lg px-3 py-2 text-left text-sm text-travel-text ${focusRing}`}
                     >
-                      <span className="w-full truncate pr-9" title={title}>
+                      <span
+                        className="w-full truncate pr-9 font-medium"
+                        title={title}
+                      >
                         {title}
                       </span>
                       {(dates || details) && (
                         <span className="w-full text-xs text-travel-muted">
                           {dates && <span className="block">{dates}</span>}
                           {details && <span className="block">{details}</span>}
+                        </span>
+                      )}
+                      {progress && (
+                        <span
+                          aria-hidden="true"
+                          className={
+                            phase === "pending"
+                              ? "text-xs text-travel-accent"
+                              : "text-xs text-travel-warning"
+                          }
+                        >
+                          {progress}
                         </span>
                       )}
                     </button>
@@ -327,7 +340,7 @@ export default function Sidebar({
             if (event.key !== "Tab") return
             const controls = Array.from(
               event.currentTarget.querySelectorAll<HTMLElement>(
-                'button:not(:disabled), a[href], [tabindex="0"]',
+                'input:not(:disabled), button:not(:disabled), a[href], [tabindex="0"]',
               ),
             ).filter(
               (control) =>

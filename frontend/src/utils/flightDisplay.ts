@@ -1,4 +1,4 @@
-import type { FlightCard } from "@/types/travelResult"
+import type { FlightCard } from "../types/travelResult"
 
 export const formatFare = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -84,4 +84,56 @@ export function formatArrivalDate(
   if (days === 0) return null
   if (days === 1) return `Next day · ${arrival.date}`
   return arrival.date
+}
+
+// Rank only like-for-like local arrivals. Clock-only times can hide an overnight flight.
+export function flightOrders(
+  flights: FlightCard[],
+  oneWay: boolean,
+  destination?: string | null,
+) {
+  const orders = [{ value: "original", label: "Search order", flights }]
+  if (flights.length < 2) return orders
+  function add(
+    value: string,
+    label: string,
+    rank: (flight: FlightCard) => number,
+  ) {
+    const ranked = flights.map((flight) => ({ flight, rank: rank(flight) }))
+    if (ranked.some((item) => Number.isNaN(item.rank))) return
+    orders.push({
+      value,
+      label,
+      flights: ranked
+        .sort((a, b) => a.rank - b.rank)
+        .map((item) => item.flight),
+    })
+  }
+  const priced = flights.filter(
+    (flight) => comparableFare(flight, oneWay) !== null,
+  )
+  if (new Set(priced.map((flight) => flight.price_scope ?? null)).size === 1) {
+    add(
+      "fare",
+      "Lowest fare",
+      (flight) => comparableFare(flight, oneWay) ?? Infinity,
+    )
+  }
+  const airports = new Set(
+    flights.map((flight) => flight.arrival_airport || destination),
+  )
+  if (airports.size === 1 && !airports.has(undefined) && !airports.has(null)) {
+    add("arrival", "Earliest arrival", (flight) => {
+      const { dayStamp, minutes } = formatFlightSchedule(flight.arrival_time)
+      return dayStamp === null || minutes === null
+        ? NaN
+        : dayStamp / 60000 + minutes
+    })
+  }
+  add(
+    "duration",
+    "Shortest outbound",
+    (flight) => flight.duration_minutes ?? NaN,
+  )
+  return orders
 }

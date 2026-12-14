@@ -10,7 +10,7 @@ import {
 } from "@/utils/flightDisplay"
 
 const scheduleColumns =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)] gap-x-2 sm:gap-x-4"
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,0.78fr)] gap-x-1.5 @[32rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.75fr)] @[32rem]:gap-x-4"
 
 export function LegSchedule({
   leg,
@@ -30,10 +30,8 @@ export function LegSchedule({
   const departure = formatFlightSchedule(leg.departure_time)
   const arrival = formatFlightSchedule(leg.arrival_time)
   const arrivalDate = formatArrivalDate(departure, arrival)
-  const isReturn = label === "Return"
-  const timingClass = isReturn
-    ? "text-sm font-medium text-travel-text @[32rem]:text-base"
-    : "text-sm font-semibold text-travel-text @[32rem]:text-lg"
+  const timingClass =
+    "text-sm font-semibold text-travel-text @[32rem]:text-xl tracking-tight"
   const timingLabelClass = compact ? "sr-only" : "text-xs text-travel-muted"
 
   return (
@@ -42,20 +40,27 @@ export function LegSchedule({
         <div className="col-span-full flex flex-wrap items-baseline gap-x-2 text-xs">
           <p className="wrap-break-word text-travel-muted">
             <span className="font-medium">{label}</span>
+            {compact &&
+              leg.departure_airport &&
+              leg.arrival_airport &&
+              ` · ${leg.departure_airport} → ${leg.arrival_airport}`}
             {showAirline && leg.airline && ` · ${leg.airline}`}
             {showPeriod && departure.period && ` · ${departure.period}`}
           </p>
         </div>
       )}
-      <div className="relative min-w-0 @[44rem]:pr-20">
+      <div className="relative min-w-0 @[32rem]:pr-12 @[44rem]:pr-24">
         <div
           aria-hidden="true"
-          className="absolute top-1/2 right-2 hidden w-16 items-center gap-1 text-travel-muted @[44rem]:flex"
+          className="absolute top-1/2 right-1 hidden w-10 -translate-y-1/2 items-center text-travel-accent @[32rem]:flex @[44rem]:w-20"
         >
-          <span className="grow border-t border-dashed border-travel-control" />
-          <Plane className="size-4 rotate-45" />
+          <span className="size-1.5 rounded-full border border-current" />
+          <span className="grow border-t border-travel-control" />
+          <Plane className="size-4 rotate-45 fill-current" />
         </div>
-        <p className={timingLabelClass}>Departs</p>
+        <p className={timingLabelClass}>
+          Departs{leg.departure_airport && " · " + leg.departure_airport}
+        </p>
         <p className={`wrap-break-word tabular-nums ${timingClass}`}>
           {departure.time}
         </p>
@@ -64,7 +69,9 @@ export function LegSchedule({
         )}
       </div>
       <div className="min-w-0">
-        <p className={timingLabelClass}>Arrives</p>
+        <p className={timingLabelClass}>
+          Arrives{leg.arrival_airport && " · " + leg.arrival_airport}
+        </p>
         <p className={`wrap-break-word tabular-nums ${timingClass}`}>
           {arrival.time}
         </p>
@@ -84,7 +91,7 @@ export function LegSchedule({
       </div>
       <div className="min-w-0">
         <p className={timingLabelClass}>Stops</p>
-        <p className={`wrap-break-word tabular-nums ${timingClass}`}>
+        <p className="text-sm font-medium wrap-break-word text-travel-text @[32rem]:text-base @[32rem]:leading-7">
           {flightStops(leg.stops)}
         </p>
         {leg.duration_minutes && (
@@ -175,6 +182,7 @@ export default function FlightOptionCard({
   quote,
   periodLegs,
   difference,
+  extraFare,
   lowest,
   actions,
 }: {
@@ -182,6 +190,7 @@ export default function FlightOptionCard({
   quote: Quote
   periodLegs?: TravelResult["departure_period_legs"]
   difference?: string
+  extraFare?: number
   lowest?: boolean
   actions?: ReactNode
 }) {
@@ -191,61 +200,72 @@ export default function FlightOptionCard({
     : null
   return (
     <article
-      className={`travel-offer @container rounded-xl border bg-travel-surface px-3.5 py-3 sm:p-5 ${lowest ? "border-travel-accent" : "border-travel-border"}`}
+      className={`travel-offer @container rounded-2xl border bg-travel-surface px-3.5 py-3 sm:p-5 ${lowest ? "border-travel-accent/60" : "border-travel-border"}`}
     >
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <h3 className="text-base font-semibold wrap-break-word text-travel-text @[32rem]:text-lg">
-            {leg.airline || "Airline unavailable"}
-          </h3>
-          {outboundPeriod && (
-            <span className="text-xs text-travel-muted">{outboundPeriod}</span>
-          )}
-        </div>
-        {lowest && (
-          <span className="rounded-md bg-travel-accent-soft px-2 py-1 text-xs font-semibold text-travel-accent">
-            Lowest fare
-          </span>
-        )}
-      </div>
-      <div className="grid grid-cols-1 items-start gap-x-4 @[32rem]:grid-cols-[minmax(0,1fr)_minmax(10rem,25%)]">
-        <LegSchedule label="Outbound" leg={leg} showLabel={false} />
-        <div className="order-first mb-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 border-b border-travel-border pb-2 @[32rem]:order-0 @[32rem]:mb-0 @[32rem]:block @[32rem]:border-0 @[32rem]:pb-0 @[32rem]:text-right">
-          <p className="text-xs text-travel-muted">Fare</p>
-          <div className="min-w-0 text-right">
-            {quote.state === "pending" ? (
-              <p className="text-xs font-medium text-travel-warning">
-                Return details and fare pending
-              </p>
-            ) : (
-              <>
-                <p
-                  className={
-                    fare === null
-                      ? "text-xs text-travel-muted"
-                      : "text-xl leading-tight font-semibold tracking-tight wrap-break-word text-travel-text tabular-nums @[32rem]:text-2xl"
-                  }
-                >
-                  {fare === null ? "Fare unavailable" : formatFare(fare)}
-                </p>
-                {fare !== null && (
-                  <FareBasis
-                    basis={quote.priceBasis}
-                    tripType={
-                      quote.oneWay
-                        ? "One-way"
-                        : quote.returned
-                          ? "Round trip"
-                          : "Quoted fare"
-                    }
-                  />
-                )}
-              </>
+      <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,52%)] items-start gap-x-2 gap-y-3 @[32rem]:grid-cols-[minmax(0,1fr)_minmax(10rem,25%)] @[32rem]:gap-x-8">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <h3 className="text-base font-semibold wrap-break-word text-travel-text @[32rem]:text-lg">
+              {leg.airline || "Airline unavailable"}
+            </h3>
+            {outboundPeriod && (
+              <span className="text-xs text-travel-muted">
+                {outboundPeriod}
+              </span>
             )}
           </div>
+          {lowest && (
+            <span className="rounded-full bg-travel-accent-soft px-2 py-0.5 text-xs font-semibold text-travel-accent">
+              Lowest fare
+            </span>
+          )}
+        </div>
+        <div className="min-w-0 text-right @[32rem]:row-span-2">
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 right-[calc(max(10rem,25%)+1rem)] hidden border-r border-dashed border-travel-border @[32rem]:block"
+          />
+          <p className="sr-only">Fare</p>
+          {quote.state === "pending" ? (
+            <p className="text-xs font-medium text-travel-warning">
+              Return details and fare pending
+            </p>
+          ) : (
+            <>
+              <p
+                className={
+                  fare === null
+                    ? "text-xs text-travel-muted"
+                    : "text-xl leading-tight font-semibold tracking-tight wrap-break-word text-travel-text tabular-nums @[32rem]:text-3xl"
+                }
+              >
+                {fare === null ? "Fare unavailable" : formatFare(fare)}
+              </p>
+              {fare !== null && (
+                <FareBasis
+                  basis={quote.priceBasis}
+                  tripType={
+                    quote.oneWay
+                      ? "One-way"
+                      : quote.returned
+                        ? "Round trip"
+                        : "Quoted fare"
+                  }
+                />
+              )}
+              {extraFare !== undefined && (
+                <p className="mt-1 text-xs font-medium text-travel-muted">
+                  {formatFare(extraFare)} above lowest
+                </p>
+              )}
+            </>
+          )}
+        </div>
+        <div className="col-span-full border-t border-travel-border pt-2 @[32rem]:col-span-1 @[32rem]:border-0 @[32rem]:pt-0">
+          <LegSchedule label="Outbound" leg={leg} showLabel={false} />
         </div>
         {quote.state === "complete" && (quote.returned || !quote.oneWay) && (
-          <div className="mt-3 grid min-w-0 grid-cols-1 border-t border-dashed border-travel-border pt-2">
+          <div className="col-span-full grid min-w-0 grid-cols-1 border-t border-dashed border-travel-border pt-2 @[32rem]:col-span-1">
             {quote.returned ? (
               <LegSchedule
                 label="Return"
@@ -262,13 +282,15 @@ export default function FlightOptionCard({
           </div>
         )}
         {actions && (
-          <div className="mt-3 @[32rem]:col-start-2 @[32rem]:self-end @[32rem]:justify-self-end">
+          <div className="col-span-full @[32rem]:col-span-1 @[32rem]:col-start-2 @[32rem]:self-end @[32rem]:justify-self-end">
             {actions}
           </div>
         )}
       </div>
       {difference && (
-        <p className="mt-3 text-sm text-travel-accent">{difference}</p>
+        <p className="mt-3 border-t border-travel-border pt-2 text-sm font-medium text-travel-muted">
+          {difference}
+        </p>
       )}
       <FlightConnections
         leg={leg}

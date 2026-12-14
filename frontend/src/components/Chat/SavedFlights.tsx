@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { Bookmark, ChevronRight } from "lucide-react"
+import { Bookmark, ChevronRight, ExternalLink } from "lucide-react"
 import {
   createSavedFlight,
   readSavedFlights,
@@ -133,8 +133,11 @@ export function SavedFlightsProvider({
   )
 }
 
+const actionBase =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-travel-accent"
 const actionClasses =
-  "inline-flex min-h-10 items-center gap-2 rounded-lg border border-travel-control px-3 text-sm font-medium text-travel-text hover:bg-travel-selected focus-visible:outline-2 focus-visible:outline-travel-accent"
+  actionBase +
+  " border border-travel-control text-travel-text hover:bg-travel-selected"
 
 export function SaveFlightButton({
   result,
@@ -170,7 +173,13 @@ export function SaveFlightButton({
         if (isSaved) saved.remove(snapshot.id)
         else saved.save(snapshot)
       }}
-      className={actionClasses + (isSaved ? " bg-travel-accent-soft" : "")}
+      aria-pressed={isSaved}
+      className={
+        actionBase +
+        (isSaved
+          ? " bg-travel-accent-soft text-travel-accent"
+          : " bg-travel-raised text-travel-text hover:bg-travel-selected")
+      }
     >
       <Bookmark
         aria-hidden="true"
@@ -199,6 +208,16 @@ function priceBasis(flight: SavedFlight) {
   return "Price basis unavailable"
 }
 
+function fareChange(original: number, current: number) {
+  const cents = Math.round(current * 100) - Math.round(original * 100)
+  if (cents === 0) return "Same as your saved fare"
+  return (
+    (cents > 0 ? "Up " : "Down ") +
+    formatFare(Math.abs(cents) / 100) +
+    " from your saved fare"
+  )
+}
+
 function SavedFareActions({ flight }: { flight: SavedFlight }) {
   const [result, setResult] = useState<
     | Awaited<ReturnType<typeof checkSavedFare>>
@@ -219,7 +238,10 @@ function SavedFareActions({ flight }: { flight: SavedFlight }) {
     request.current = controller
     setResult({ status: "checking" })
     try {
-      const current = await checkSavedFare(flight, controller.signal)
+      const current = await checkSavedFare(
+        flight,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+      )
       if (!controller.signal.aborted) setResult(current)
     } catch {
       if (!controller.signal.aborted) setResult({ status: "failed" })
@@ -232,11 +254,34 @@ function SavedFareActions({ flight }: { flight: SavedFlight }) {
 
   return (
     <div className="space-y-2 border-t border-travel-border pt-3">
+      <div aria-live="polite" className="text-xs text-travel-muted">
+        {unavailableReason}
+        {result?.status === "failed" && "Fare check failed. Please try again."}
+        {result?.status === "unconfirmed" &&
+          "Could not confirm this saved itinerary in the current search."}
+        {result?.status === "matched" && (
+          <p className="text-sm text-travel-text">
+            <strong>Current fare {formatFare(result.fare)}</strong> ·{" "}
+            {priceBasis(flight)}
+            <span className="block font-medium text-travel-accent">
+              {fareChange(flight.fare, result.fare)}
+            </span>
+          </p>
+        )}
+        {(result?.status === "matched" || result?.status === "unconfirmed") && (
+          <p>
+            Rechecked{" "}
+            <time dateTime={result.checkedAt}>
+              {checkedDate.format(new Date(result.checkedAt))}
+            </time>
+          </p>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2 empty:hidden">
         {!unavailableReason && (
           <button
             type="button"
-            className={`${actionClasses} disabled:opacity-60`}
+            className={`${actionBase} bg-travel-accent text-travel-on-accent hover:bg-travel-accent-hover disabled:opacity-60`}
             onClick={checkFare}
             disabled={checking}
           >
@@ -254,28 +299,9 @@ function SavedFareActions({ flight }: { flight: SavedFlight }) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Search on Google Flights
+            Search on Google Flights{" "}
+            <ExternalLink aria-hidden="true" className="size-4" />
           </a>
-        )}
-      </div>
-      <div aria-live="polite" className="text-xs text-travel-muted">
-        {unavailableReason}
-        {result?.status === "failed" && "Fare check failed. Please try again."}
-        {result?.status === "unconfirmed" &&
-          "Could not confirm this saved itinerary in the current search."}
-        {result?.status === "matched" && (
-          <p className="text-sm text-travel-text">
-            <strong>Current fare {formatFare(result.fare)}</strong> ·{" "}
-            {priceBasis(flight)}
-          </p>
-        )}
-        {(result?.status === "matched" || result?.status === "unconfirmed") && (
-          <p>
-            Current search checked{" "}
-            <time dateTime={result.checkedAt}>
-              {checkedDate.format(new Date(result.checkedAt))}
-            </time>
-          </p>
         )}
       </div>
     </div>
@@ -314,6 +340,12 @@ function SavedItinerary({
           {priceBasis(flight)}
         </div>
       </div>
+      <p className="text-xs text-travel-muted">
+        Fare checked{" "}
+        <time dateTime={flight.checkedAt}>
+          {checkedDate.format(new Date(flight.checkedAt))}
+        </time>
+      </p>
       <LegSchedule leg={flight.outbound} label="Outbound" showAirline />
       {flight.returned && (
         <div className="space-y-1">
@@ -327,15 +359,9 @@ function SavedItinerary({
       <FlightConnections leg={flight.outbound} returned={flight.returned} />
       <SavedFareActions flight={flight} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-travel-muted">
-          Fare checked{" "}
-          <time dateTime={flight.checkedAt}>
-            {checkedDate.format(new Date(flight.checkedAt))}
-          </time>
-        </p>
         <button
           type="button"
-          className={actionClasses}
+          className={`${actionBase} text-travel-muted hover:bg-travel-raised`}
           onClick={() => remove(flight.id)}
         >
           Remove saved option
@@ -363,39 +389,57 @@ function compactSummary(flight: SavedFlight) {
     .join(" · ")
 }
 
-function CompactSavedFlight({
-  flight,
-  remove,
-}: {
-  flight: SavedFlight
-  remove: (id: string) => void
-}) {
+type SavedListProps = { flights: SavedFlight[]; remove: (id: string) => void }
+
+function CompactSavedFlights({ flights, remove }: SavedListProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   return (
-    <>
+    <section aria-label="Saved flights" className="mx-4 mt-1 shrink-0">
       <button
         type="button"
         ref={trigger}
         aria-haspopup="dialog"
         onClick={() => dialog.current?.showModal()}
-        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm font-medium text-travel-text hover:bg-travel-selected"
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-travel-border bg-travel-surface px-3 text-left text-sm hover:bg-travel-selected focus-visible:outline-travel-accent"
       >
-        {compactSummary(flight)}
+        <span className="shrink-0 font-medium text-travel-accent">
+          Saved flights ({flights.length})
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs text-travel-muted">
+          {compactSummary(flights[0])}
+        </span>
         <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
       </button>
-      <TripDialog dialog={dialog} trigger={trigger} title="Saved itinerary">
-        <article className="space-y-3">
-          <p className="text-xs text-travel-muted">{fareNotice}</p>
-          <SavedItinerary
-            flight={flight}
-            remove={(id) => {
-              dialog.current?.close()
-              remove(id)
-            }}
-          />
-        </article>
+      <TripDialog
+        dialog={dialog}
+        trigger={trigger}
+        title={flights.length === 1 ? "Saved itinerary" : "Saved itineraries"}
+      >
+        <SavedList
+          flights={flights}
+          remove={(id) => {
+            dialog.current?.close()
+            remove(id)
+          }}
+        />
       </TripDialog>
+    </section>
+  )
+}
+
+function SavedList({ flights, remove }: SavedListProps) {
+  return (
+    <>
+      <p className="text-xs text-travel-muted">{fareNotice}</p>
+      {flights.map((flight) => (
+        <article
+          key={flight.id}
+          className="mt-3 space-y-3 border-t border-travel-border py-3 first-of-type:border-0"
+        >
+          <SavedItinerary flight={flight} remove={remove} />
+        </article>
+      ))}
     </>
   )
 }
@@ -417,22 +461,14 @@ export function SavedFlightsPanel({ compact }: { compact: boolean }) {
   if (!saved.flights.length) return status
   if (compact)
     return (
-      <section
-        aria-label="Saved flights"
-        className="mx-4 mt-2 max-h-[clamp(5rem,24dvh,12rem)] shrink-0 overflow-y-auto rounded-lg border border-travel-border bg-travel-surface"
-      >
+      <>
         {status}
-        <h2 className="px-3 pt-2 text-xs text-travel-muted">
-          Saved flights ({saved.flights.length})
-        </h2>
-        {saved.flights.map((flight) => (
-          <CompactSavedFlight
-            key={JSON.stringify([saved.tripId, flight.id])}
-            flight={flight}
-            remove={saved.remove}
-          />
-        ))}
-      </section>
+        <CompactSavedFlights
+          key={saved.tripId}
+          flights={saved.flights}
+          remove={saved.remove}
+        />
+      </>
     )
   return (
     <div className="mx-auto w-full max-w-[928px] px-4 pt-2 sm:px-6">
@@ -445,15 +481,11 @@ export function SavedFlightsPanel({ compact }: { compact: boolean }) {
           aria-label="Saved flights"
           className="max-h-[40dvh] space-y-2 overflow-y-auto border-t border-travel-border p-3"
         >
-          <p className="text-xs text-travel-muted">{fareNotice}</p>
-          {saved.flights.map((flight) => (
-            <article
-              key={JSON.stringify([saved.tripId, flight.id])}
-              className="space-y-3 rounded-lg border border-travel-border p-3"
-            >
-              <SavedItinerary flight={flight} remove={saved.remove} />
-            </article>
-          ))}
+          <SavedList
+            key={saved.tripId}
+            flights={saved.flights}
+            remove={saved.remove}
+          />
         </section>
       </details>
     </div>

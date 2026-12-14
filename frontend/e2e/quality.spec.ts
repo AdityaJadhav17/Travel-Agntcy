@@ -99,6 +99,27 @@ for (const [theme, width, height] of [
     ).toBeVisible()
     await inspect(page, theme + "-flights")
     if (width < 768) {
+      await page.setViewportSize({ width: 360, height: 640 })
+      const first = page.getByRole("article").first()
+      const airline = await first
+        .getByRole("heading", { name: "Valley Air" })
+        .boundingBox()
+      const price = await first.getByText("$720", { exact: true }).boundingBox()
+      if (!airline || !price) throw new Error("Missing airline or price")
+      expect(price.x).toBeGreaterThanOrEqual(airline.x + airline.width)
+      expect(Math.abs(price.y - airline.y)).toBeLessThan(airline.height)
+      expect(
+        await first.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true)
+      await expect(first.getByText("Next day · Feb 20")).toBeInViewport({
+        ratio: 1,
+      })
+      await expect(page.getByText("$60 above lowest")).toBeVisible()
+      await page.getByLabel("Sort by").selectOption("arrival")
+      await expect(first).toContainText("Day Air")
+      await page.getByLabel("Sort by").selectOption("original")
+      await expect(first).toContainText("Valley Air")
+      await page.setViewportSize({ width, height })
       await page.getByRole("button", { name: "Edit trip" }).click()
       await page.getByRole("button", { name: "Change dates" }).click()
       await expect(page.getByLabel("Departure")).toBeVisible()

@@ -190,10 +190,10 @@ test("theme switch recolors the actual trip and the compact editor stays usable"
   const results = page.getByRole("region", { name: "Travel results" })
   const card = results.getByRole("article").first()
   const app = page.locator(".travel-ui").first()
-  await expect(app).toHaveCSS("background-color", "rgb(14, 25, 32)")
-  await expect(card).toHaveCSS("background-color", "rgb(21, 36, 45)")
+  await expect(app).toHaveCSS("background-color", "rgb(22, 24, 25)")
+  await expect(card).toHaveCSS("background-color", "rgb(30, 33, 34)")
   await page.getByRole("button", { name: "Switch to light mode" }).click()
-  await expect(app).toHaveCSS("background-color", "rgb(247, 246, 241)")
+  await expect(app).toHaveCSS("background-color", "rgb(250, 250, 248)")
   await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)")
   const summary = page.getByRole("region", { name: "Trip details" })
   const routeSummary = summary.locator("strong")
@@ -245,6 +245,7 @@ test("flight cards expose the fare tradeoff and both travel days on a narrow scr
       ...flightResult.flights[0],
       id: "nonstop",
       airline: "Nonstop Air",
+      price_scope: "requested_party",
       total_usd: 275,
       departure_time: "07:00",
       return_flight: returnFlight,
@@ -1222,7 +1223,7 @@ test("saved flights and trip edits remain usable on short screens", async ({
       await page
         .getByRole("region", { name: "Conversation" })
         .evaluate((el) => el.clientHeight),
-    ).toBeGreaterThanOrEqual(96)
+    ).toBeGreaterThanOrEqual(width > height ? 180 : 96)
   }
 })
 

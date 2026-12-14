@@ -8,6 +8,7 @@ import FlightOptionCard, {
 } from "./FlightOptionCard"
 import {
   comparableFare,
+  flightOrders,
   formatDuration,
   formatFare,
   formatFlightSchedule,
@@ -154,7 +155,7 @@ function FlightOptions({
   saveFlights: boolean
   onRetryFlights?: () => void
 }) {
-  const [sortByFare, setSortByFare] = useState(false)
+  const [sort, setSort] = useState("original")
   const [nonstopOnly, setNonstopOnly] = useState(false)
   const oneWay = result.is_one_way
   const complete = oneWay
@@ -182,28 +183,31 @@ function FlightOptions({
         children: result.children,
       })
     : null
-  const tradeoff = flightTradeoff(result, complete)
-  const nonstopFlights = complete.filter(
+  const orders = flightOrders(
+    complete,
+    oneWay,
+    result.destination_airport ||
+      (/^[A-Z]{3}$/.test(result.destination) ? result.destination : null),
+  )
+  const order = orders.find((item) => item.value === sort) ?? orders[0]
+  const comparablePrices = orders.some((item) => item.value === "fare")
+  const tradeoff = comparablePrices ? flightTradeoff(result, complete) : null
+  const nonstopFlights = order.flights.filter(
     (flight) =>
       flight.stops === 0 && (oneWay || flight.return_flight?.stops === 0),
   )
-  const flights = nonstopOnly ? nonstopFlights : complete
-  const visibleFlights = sortByFare
-    ? [...flights].sort((left, right) => {
-        const a = comparableFare(left, oneWay) ?? Infinity
-        const b = comparableFare(right, oneWay) ?? Infinity
-        return a === b ? 0 : a < b ? -1 : 1
-      })
-    : flights
+  const visibleFlights = nonstopOnly ? nonstopFlights : order.flights
   const lowestFare = Math.min(
     ...visibleFlights.map(
       (flight) => comparableFare(flight, oneWay) ?? Infinity,
     ),
   )
-  const hasHigherFare = visibleFlights.some((flight) => {
-    const fare = comparableFare(flight, oneWay)
-    return fare !== null && fare > lowestFare
-  })
+  const hasHigherFare =
+    comparablePrices &&
+    visibleFlights.some((flight) => {
+      const fare = comparableFare(flight, oneWay)
+      return fare !== null && fare > lowestFare
+    })
 
   return (
     <div className="space-y-2">
@@ -258,22 +262,25 @@ function FlightOptions({
         <div
           role="group"
           aria-label="Compare returned flights"
-          className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-travel-text"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-travel-text max-[380px]:text-xs sm:gap-x-4"
         >
-          <label className="flex min-h-10 items-center gap-2">
-            Sort by
-            <select
-              className="rounded-md border border-travel-control bg-travel-surface px-2 py-2 text-travel-text focus-visible:outline-2 focus-visible:outline-travel-accent"
-              onChange={(event) =>
-                setSortByFare(event.currentTarget.value === "fare")
-              }
-              value={sortByFare ? "fare" : "original"}
-            >
-              <option value="original">Search order</option>
-              <option value="fare">Lowest fare</option>
-            </select>
-          </label>
-          <label className="flex min-h-10 cursor-pointer items-center gap-2">
+          {orders.length > 1 && (
+            <label className="flex min-h-11 items-center gap-2">
+              <span className="sr-only sm:not-sr-only">Sort by</span>
+              <select
+                className="min-h-11 cursor-pointer rounded-xl border border-travel-control bg-travel-surface px-1 py-2 text-travel-text focus-visible:outline-2 focus-visible:outline-travel-accent max-[360px]:px-0 sm:px-2"
+                onChange={(event) => setSort(event.currentTarget.value)}
+                value={order.value}
+              >
+                {orders.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="flex min-h-11 cursor-pointer items-center gap-1.5">
             <input
               type="checkbox"
               checked={nonstopOnly}
@@ -283,6 +290,15 @@ function FlightOptions({
             {oneWay ? "Nonstop only" : "Nonstop both ways"} (
             {nonstopFlights.length})
           </label>
+          {visibleFlights.length > 0 && (
+            <span
+              aria-live="polite"
+              className="ml-auto text-sm text-travel-muted max-sm:sr-only"
+            >
+              {visibleFlights.length}{" "}
+              {visibleFlights.length === 1 ? "option" : "options"}
+            </span>
+          )}
         </div>
       )}
       {!visibleFlights.length && nonstopOnly && (
@@ -314,6 +330,15 @@ function FlightOptions({
             (!nonstopOnly && flight.id === tradeoff?.id
               ? tradeoff.text
               : undefined)
+          }
+          extraFare={
+            hasHigherFare &&
+            flight.price_scope &&
+            flight.total_usd !== null &&
+            flight.total_usd - lowestFare >= 0.005 &&
+            (nonstopOnly || tradeoff?.id !== flight.id)
+              ? flight.total_usd - lowestFare
+              : undefined
           }
           quote={{
             state: "complete",
@@ -525,12 +550,12 @@ export default function StructuredTravelResultCard({
     .filter(Boolean)
     .join(" · ")
   return (
-    <section aria-label="Travel results" className="space-y-4">
+    <section aria-label="Travel results" className="space-y-2 sm:space-y-4">
       <header className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <h2
             data-trip-result-heading
-            className="text-2xl font-semibold tracking-tight wrap-anywhere text-travel-text sm:text-3xl"
+            className="text-2xl font-semibold tracking-tight wrap-anywhere text-travel-text sm:text-4xl"
           >
             {heading}
           </h2>

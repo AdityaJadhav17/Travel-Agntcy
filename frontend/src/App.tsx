@@ -10,14 +10,19 @@ import React, {
   useEffect,
   useRef,
   useMemo,
-  useReducer,
   useLayoutEffect,
-  useSyncExternalStore,
 } from "react"
+import {
+  useTravelRenderTiming,
+  type RenderAttempt,
+} from "@/hooks/useTravelRenderTiming"
+import { useTripHistory } from "@/hooks/useTripHistory"
+import { useTripNavigation } from "@/hooks/useTripNavigation"
 import { logger } from "@/utils/logger"
 import Navigation from "@/components/Navigation/Navigation"
 import { useAgentAPI, type ApiResponse } from "@/hooks/useAgentAPI"
 import TripWelcome from "@/components/Chat/TripWelcome"
+import SearchRecovery from "@/components/Chat/SearchRecovery"
 import ChatArea from "@/components/Chat/ChatArea"
 import {
   SavedFlightsProvider,
@@ -35,25 +40,16 @@ import { latestTripContext, parseTripContext } from "@/types/tripContext"
 import { ChatRequests } from "@/stores/chatRequests"
 import type { ChatRequestToken } from "@/stores/chatRequests"
 import { TravelStreamError } from "@/utils/travelStream"
-import {
-  chatDisplayReducer,
-  restoreChatDisplay,
-  idleView,
-  type ChatHistoryItem,
-} from "@/stores/chatDisplay"
+import { idleView, type ChatHistoryItem } from "@/stores/chatDisplay"
 import AuthGate from "@/components/AuthGate"
 import {
   excludeTravelRenderMeasurement,
   finishTravelMeasurement,
-  markFinalTravelResponseRendered,
-  markFirstUsefulTravelCard,
-  markFirstOutboundPreview,
   setTravelBackendTimingId,
   startTravelMeasurement,
 } from "@/utils/travelLatency"
 
 const MainArea = lazy(() => import("@/components/MainArea/MainArea"))
-const CHAT_HISTORY_KEY = "travel_chat_history"
 const emptyMessages: ChatHistoryItem["messages"] = []
 
 function useTripDetails(messages: ChatHistoryItem["messages"]) {
@@ -71,58 +67,28 @@ function useTripDetails(messages: ChatHistoryItem["messages"]) {
     return { tripContext: latestTripContext(messages), latestResultIndex }
   }, [messages])
 }
-const hasUsefulTravelResult = (
-  result: ReturnType<typeof parseTravelResult> | undefined,
-) => {
-  if (!result) return false
-  if (result.kind === "airport_comparison")
-    return (result.airport_alternatives?.length ?? 0) > 0
-  if (result.kind === "date_comparison")
-    return (result.date_alternatives?.length ?? 0) > 0
-  return (
-    result.flights.length + result.hotels.length + result.activities.length > 0
-  )
-}
-const invalidateAttemptRender = (attempt: {
-  id: string
-  renderEligible: boolean
-}) => {
+const invalidateAttemptRender = (attempt: RenderAttempt) => {
   attempt.renderEligible = false
   excludeTravelRenderMeasurement(attempt.id)
-}
-
-async function persistBrowserState(key: string, value: unknown) {
-  localStorage.setItem(key, JSON.stringify(value))
-}
-
-const mobileLayoutQuery = "(width < 768px), (height < 540px)"
-const isMobileLayout = () => window.matchMedia(mobileLayoutQuery).matches
-
-function subscribeToMobileLayout(onChange: () => void) {
-  const query = window.matchMedia(mobileLayoutQuery)
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
 }
 
 const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
   onLogout,
 }) => {
   const { streamMessage, cancelStream, deleteConversation } = useAgentAPI()
+  const composer = useRef<HTMLTextAreaElement>(null)
   const activeChatRef = useRef<string | null>(null)
   const requests = useRef(new ChatRequests())
-  const latencyAttempt = useRef<{
-    id: string
-    chatId: string
-    token: ChatRequestToken
-    renderEligible: boolean
-  } | null>(null)
+  const latencyAttempt = useRef<RenderAttempt | null>(null)
   const latencyMeasurementsByToken = useRef(new Map<ChatRequestToken, string>())
   const [historyError, setHistoryError] = useState("")
-  const isMobile = useSyncExternalStore(subscribeToMobileLayout, isMobileLayout)
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  const sidebarToggle = useRef<HTMLButtonElement>(null)
-  const isSidebarOpen = isMobile ? mobileSidebarOpen : desktopSidebarOpen
+  const {
+    isMobile,
+    isSidebarOpen,
+    sidebarToggle,
+    handleToggleSidebar,
+    closeDrawer,
+  } = useTripNavigation()
   const [currentChatId, setCurrentChatId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<ReadonlyMap<string | null, string>>(
     () => new Map(),
@@ -136,15 +102,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       return next
     })
   }
-  const [display, dispatch] = useReducer(chatDisplayReducer, undefined, () => {
-    try {
-      return restoreChatDisplay(
-        JSON.parse(localStorage.getItem(CHAT_HISTORY_KEY) || "[]"),
-      )
-    } catch {
-      return restoreChatDisplay(null)
-    }
-  })
+  const { display, dispatch, storageWarning, retrySave } = useTripHistory()
   const chatHistory = display.history
   const currentChat = chatHistory.find((chat) => chat.id === currentChatId)
   const view = currentChatId
@@ -165,107 +123,12 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
   const streamText = view.phase === "pending" ? view.text : ""
   const pendingToken = view.phase === "pending" ? view.token : null
 
-  useLayoutEffect(() => {
-    const attempt = latencyAttempt.current
-    if (
-      !outboundPreview ||
-      !attempt ||
-      !attempt.renderEligible ||
-      currentChatId !== attempt.chatId ||
-      pendingToken !== attempt.token ||
-      document.visibilityState !== "visible"
-    )
-      return
-    let secondFrame = 0
-    const firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => {
-        if (
-          latencyAttempt.current === attempt &&
-          attempt.renderEligible &&
-          document.visibilityState === "visible"
-        )
-          markFirstOutboundPreview(attempt.id)
-      })
-    })
-    return () => {
-      cancelAnimationFrame(firstFrame)
-      if (secondFrame) cancelAnimationFrame(secondFrame)
-    }
-  }, [pendingToken, currentChatId, outboundPreview])
-
-  useLayoutEffect(() => {
-    const attempt = latencyAttempt.current
-    if (
-      !attempt ||
-      !attempt.renderEligible ||
-      currentChatId !== attempt.chatId ||
-      view.phase !== "pending" ||
-      (!view.verifiedFlightPreview && !hasUsefulTravelResult(view.partial))
-    )
-      return
-    if (
-      typeof document !== "undefined" &&
-      document.visibilityState !== "visible"
-    )
-      return
-    let secondFrame = 0
-    const firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => {
-        if (
-          latencyAttempt.current === attempt &&
-          attempt.renderEligible &&
-          document.visibilityState === "visible" &&
-          currentChatId === attempt.chatId &&
-          view.phase === "pending" &&
-          (view.verifiedFlightPreview || hasUsefulTravelResult(view.partial))
-        )
-          markFirstUsefulTravelCard(attempt.id)
-      })
-    })
-    return () => {
-      cancelAnimationFrame(firstFrame)
-      if (secondFrame) cancelAnimationFrame(secondFrame)
-    }
-  }, [currentChatId, view])
-
-  useLayoutEffect(() => {
-    const attempt = latencyAttempt.current
-    const lastMessage = conversationMessages.at(-1)
-    if (
-      !attempt ||
-      !attempt.renderEligible ||
-      currentChatId !== attempt.chatId ||
-      view.phase !== "succeeded" ||
-      !lastMessage ||
-      lastMessage.role !== "assistant"
-    )
-      return
-    if (
-      typeof document !== "undefined" &&
-      document.visibilityState !== "visible"
-    )
-      return
-    let secondFrame = 0
-    const firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => {
-        if (
-          latencyAttempt.current !== attempt ||
-          !attempt.renderEligible ||
-          document.visibilityState !== "visible" ||
-          currentChatId !== attempt.chatId ||
-          view.phase !== "succeeded"
-        )
-          return
-        if (hasUsefulTravelResult(lastMessage.travel_result))
-          markFirstUsefulTravelCard(attempt.id)
-        markFinalTravelResponseRendered(attempt.id)
-      })
-    })
-    return () => {
-      cancelAnimationFrame(firstFrame)
-      if (secondFrame) cancelAnimationFrame(secondFrame)
-    }
-  }, [conversationMessages, currentChatId, view.phase])
+  useTravelRenderTiming(
+    latencyAttempt,
+    currentChatId,
+    view,
+    conversationMessages,
+  )
 
   useEffect(() => {
     const pendingMeasurements = latencyMeasurementsByToken.current
@@ -324,13 +187,13 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       const heading = latestResultRef.current?.querySelector(
         "[data-trip-result-heading]",
       )
-      if (switchedChat && !pendingToken && heading) {
+      if (switchedChat && view.phase === "succeeded" && heading) {
         heading.scrollIntoView({ block: "start" })
       } else {
         scroller.scrollTop = scroller.scrollHeight
       }
     }
-  }, [currentChatId, pendingToken])
+  }, [currentChatId, pendingToken, view.phase])
 
   useLayoutEffect(() => {
     const scroller = conversationScrollRef.current
@@ -344,15 +207,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     streamText,
     verifiedFlight,
   ])
-
-  // Commit the completed turn before a traveler can reload the visible result.
-  useLayoutEffect(() => {
-    void persistBrowserState(CHAT_HISTORY_KEY, chatHistory).catch(() => {
-      setHistoryError(
-        "Browser storage is full or unavailable. Chat history may not survive a reload.",
-      )
-    })
-  }, [chatHistory])
 
   const handleUserInput = async (query: string, recover = false) => {
     if (!query.trim()) return
@@ -393,7 +247,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     dispatch({ type: "start", token, entry })
     let response: ApiResponse
     let failed = false
-    let recoverable = false
+    let recovery: TravelStreamError | undefined
     try {
       response = await streamMessage(
         query,
@@ -425,17 +279,14 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       )
     } catch (error) {
       failed = true
-      finishTravelMeasurement(
-        measurementId,
-        error instanceof Error && error.name === "AbortError"
-          ? "cancelled"
-          : "error",
-      )
-      latencyMeasurementsByToken.current.delete(token)
-      recoverable = error instanceof TravelStreamError && error.retryable
+      if (error instanceof TravelStreamError && error.retryable)
+        recovery = error
       logger.apiError("/agent/prompt", error)
       response = {
-        response: error instanceof Error ? error.message : String(error),
+        response:
+          error instanceof TravelStreamError
+            ? error.message
+            : "The search could not finish. Check your request and try again.",
       }
     }
     if (!requests.current.finish(token, failed ? "failed" : "succeeded")) {
@@ -445,8 +296,13 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     }
     finishTravelMeasurement(measurementId, failed ? "error" : "success")
     latencyMeasurementsByToken.current.delete(token)
-    if (recoverable) {
-      dispatch({ type: "interrupt", token, message: response.response })
+    if (recovery) {
+      dispatch({
+        type: "interrupt",
+        token,
+        message: recovery.message,
+        retryAt: recovery.retryAt,
+      })
       return
     }
     dispatch({
@@ -525,10 +381,6 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
       return false
     }
   }
-  const handleToggleSidebar = () => {
-    if (isMobile) setMobileSidebarOpen((open) => !open)
-    else setDesktopSidebarOpen((open) => !open)
-  }
   const showWelcome = conversationMessages.length === 0
 
   return (
@@ -554,15 +406,30 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
             chatHistory={chatHistory}
             currentChatId={currentChatId}
             isMobile={isMobile}
-            onClose={() => {
-              setMobileSidebarOpen(false)
-              sidebarToggle.current?.focus()
-            }}
+            onClose={closeDrawer}
+            views={display.views}
           />
         )}
         <SavedFlightsProvider tripId={currentChatId}>
           <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-travel-canvas">
             {!showWelcome && <h1 className="sr-only">Trip planner</h1>}
+            {storageWarning && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-x-2 bg-travel-warning-soft px-4 py-2 text-sm text-travel-warning"
+              >
+                {storageWarning}
+                {retrySave && (
+                  <button
+                    type="button"
+                    onClick={retrySave}
+                    className="min-h-11 font-medium underline"
+                  >
+                    Retry saving
+                  </button>
+                )}
+              </div>
+            )}
             {historyError && (
               <p
                 role="status"
@@ -595,13 +462,16 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                 </div>
               )}
               {conversationMessages.length > 0 && (
-                <div className="mx-auto w-full max-w-[928px] px-4 py-6 sm:px-6">
+                <div className="mx-auto w-full max-w-[928px] px-4 py-3 sm:px-6 sm:py-6">
                   {conversationMessages.map((msg, index) => (
-                    <div key={`${currentChatId}-${index}`} className="mb-6">
+                    <div
+                      key={`${currentChatId}-${index}`}
+                      className="mb-4 max-[340px]:mb-2 sm:mb-6"
+                    >
                       {msg.role === "user" ? (
                         /* User Message - right aligned bubble */
                         <div className="mx-auto flex max-w-[704px] justify-end">
-                          <div className="max-w-[85%] rounded-3xl bg-travel-raised px-5 py-3 text-[15px] text-travel-text">
+                          <div className="max-w-[85%] rounded-3xl bg-travel-raised px-4 py-2.5 text-[15px] text-travel-text sm:px-5 sm:py-3">
                             {msg.content}
                           </div>
                         </div>
@@ -641,27 +511,18 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                     </div>
                   ))}
 
-                  {/* Loading indicator */}
-                  {view.phase === "interrupted" && (
-                    <div className="mb-6 space-y-3 rounded-lg border border-travel-warning-border bg-travel-warning-soft p-4 text-sm text-travel-warning">
-                      <p role="status">
-                        {currentChat?.recoveryError?.replace(
-                          / Please retry your last message\.$/,
-                          "",
-                        ) || "Your search was interrupted."}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const last = conversationMessages.at(-1)
-                          if (last?.role === "user")
-                            void handleUserInput(last.content, true)
-                        }}
-                        className="rounded-lg border border-travel-warning-border px-3 py-2 hover:bg-travel-surface"
-                      >
-                        Retry search
-                      </button>
-                    </div>
+                  {currentChat && (
+                    <SearchRecovery
+                      key={currentChat.id}
+                      chat={currentChat}
+                      phase={view.phase}
+                      draft={drafts.get(currentChatId) || ""}
+                      onRetry={(query) => void handleUserInput(query, true)}
+                      onEdit={(query) => {
+                        updateDraft(currentChatId, query)
+                        composer.current?.focus()
+                      }}
+                    />
                   )}
                   {view.phase === "deleting" && (
                     <p role="status" className="mb-6 text-sm text-travel-muted">
@@ -702,6 +563,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
               className={`mx-auto flex w-full flex-none flex-col items-center justify-end bg-travel-canvas px-4 pt-1 pb-2 sm:px-6 sm:pb-4 ${showWelcome ? "max-w-[840px] max-sm:grow sm:mb-auto" : "max-w-[928px]"}`}
             >
               <ChatArea
+                textareaRef={composer}
                 content={drafts.get(currentChatId) || ""}
                 setContent={(value) => updateDraft(currentChatId, value)}
                 compact={isMobile}

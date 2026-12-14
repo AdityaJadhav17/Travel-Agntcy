@@ -23,6 +23,7 @@ export interface ChatHistoryItem {
   timestamp: Date
   messages: ConversationMessage[]
   pendingRequest?: { id: string; prompt: string }
+  retryAt?: number
   recoveryError?: string
   outcome?: "succeeded" | "failed" | "stopped"
 }
@@ -72,7 +73,12 @@ export type ChatDisplayEvent =
       outcome: "succeeded" | "failed"
     }
   | { type: "stop"; token: ChatRequestToken }
-  | { type: "interrupt"; token: ChatRequestToken; message: string }
+  | {
+      type: "interrupt"
+      token: ChatRequestToken
+      message: string
+      retryAt?: number
+    }
   | { type: "delete-start"; chatId: string }
   | { type: "delete-failed"; chatId: string }
   | { type: "delete-done"; chatId: string }
@@ -152,7 +158,9 @@ export function chatDisplayReducer(
       case "interrupt":
         views.set(chatId, { phase: "interrupted" })
         history = history.map((chat) =>
-          chat.id === chatId ? { ...chat, recoveryError: event.message } : chat,
+          chat.id === chatId
+            ? { ...chat, recoveryError: event.message, retryAt: event.retryAt }
+            : chat,
         )
         break
       case "stop":
@@ -173,6 +181,7 @@ export function chatDisplayReducer(
                 messages: [...chat.messages, message],
                 pendingRequest: undefined,
                 recoveryError: undefined,
+                retryAt: undefined,
                 outcome,
               }
             : chat,
@@ -235,6 +244,13 @@ export function restoreChatDisplay(saved: unknown): ChatDisplay {
       title: chat.title,
       messages,
       pendingRequest,
+      retryAt:
+        last?.role === "user" &&
+        typeof chat.retryAt === "number" &&
+        Number.isFinite(chat.retryAt) &&
+        chat.retryAt <= Date.now() + 86400000
+          ? chat.retryAt
+          : undefined,
       recoveryError:
         last?.role === "user" && typeof chat.recoveryError === "string"
           ? chat.recoveryError
