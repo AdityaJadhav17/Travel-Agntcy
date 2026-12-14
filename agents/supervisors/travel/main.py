@@ -23,6 +23,9 @@ import hmac
 from pathlib import Path
 from uuid import UUID
 from asyncio import to_thread
+from time import perf_counter
+
+from common.travel_timing import record_stage, timed
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -202,8 +205,11 @@ async def _conversation_response(request: PromptRequest, session_id: str):
         raise HTTPException(422, "request_id is required for a conversation turn")
     conversation_id = str(request.conversation_id)
     request_id = str(request.request_id)
+    waiting = perf_counter()
     async with conversation_turns.acquire(conversation_id):
-        saved = await to_thread(conversation_store.load, conversation_id)
+        record_stage("conversation_queue", waiting)
+        async with timed("conversation_load", category="storage"):
+            saved = await to_thread(conversation_store.load, conversation_id)
         cached = saved["requests"].get(request_id)
         if cached:
             if cached["prompt"] != request.prompt:
@@ -214,7 +220,8 @@ async def _conversation_response(request: PromptRequest, session_id: str):
             saved["recommendation"], saved["partial_search"],
         )
         result = {**turn, "conversation_id": conversation_id, "session_id": session_id}
-        await to_thread(conversation_store.save, conversation_id, saved, request_id, request.prompt, result)
+        async with timed("conversation_save", category="storage"):
+            await to_thread(conversation_store.save, conversation_id, saved, request_id, request.prompt, result)
         return result
 
 
@@ -266,17 +273,23 @@ async def handle_stream_prompt(prompt_request: PromptRequest, request: Request):
     if prompt_request.conversation_id and not prompt_request.request_id:
         raise HTTPException(422, "request_id is required for a conversation turn")
 
+    started = perf_counter()
+
     async def stream_generator():
+        first_result = True
         with session_start() as session:
             queue: asyncio.Queue = asyncio.Queue()
             token = progress_sink.set(queue.put_nowait)
             try:
                 task = asyncio.create_task(_conversation_response(prompt_request, session["executionID"]))
+                # Wake an idle reader immediately after the last progress event.
+                # The timeout below is only for detecting disconnected clients.
+                task.add_done_callback(lambda _: queue.put_nowait(None))
             finally:
                 progress_sink.reset(token)
             try:
                 yield json.dumps({"type": "status", "component": "request", "message": "Starting search"}) + "\n"
-                while not task.done() or not queue.empty():
+                while True:
                     if await request.is_disconnected():
                         task.cancel()
                         return
@@ -284,6 +297,11 @@ async def handle_stream_prompt(prompt_request: PromptRequest, request: Request):
                         event = await asyncio.wait_for(queue.get(), timeout=0.2)
                     except asyncio.TimeoutError:
                         continue
+                    if event is None:
+                        break
+                    if first_result and event.get("type") in {"result", "verified_flight_preview"}:
+                        record_stage("first_result", started)
+                        first_result = False
                     yield json.dumps(event) + "\n"
                 try:
                     result = task.result()
@@ -302,6 +320,8 @@ async def handle_stream_prompt(prompt_request: PromptRequest, request: Request):
                 answer = result["response"]
                 for start in range(0, len(answer), 240):
                     yield json.dumps({"type": "text", "text": answer[start:start + 240]}) + "\n"
+                if first_result and result.get("travel_result"):
+                    record_stage("first_result", started)
                 yield json.dumps({"type": "done", "result": result}) + "\n"
             finally:
                 if not task.done():

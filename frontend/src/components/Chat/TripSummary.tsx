@@ -38,7 +38,9 @@ export default function TripSummary({
   disabled: boolean
   onSearch: (prompt: string) => void
 }) {
-  const [editing, setEditing] = useState<"dates" | "travelers" | null>(null)
+  const [editing, setEditing] = useState<
+    "dates" | "travelers" | "budget" | null
+  >(null)
   const [expanded, setExpanded] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -67,7 +69,36 @@ export default function TripSummary({
   const dates = oneWay ? day(start) : formatTripDates(start, end)
   const displayDates = dates || "Dates not set"
 
-  function review(next: "dates" | "travelers") {
+  const [departure, setDeparture] = useState(start)
+  const [returnDay, setReturnDay] = useState(end)
+  const scope = hotel
+    ? "full hotel stay"
+    : trip.search_type === "full_trip"
+      ? "airfare plus full hotel stay"
+      : "airfare"
+  function shift(days: number) {
+    const move = (date: string) =>
+      new Date(Date.parse(date) + days * 86400000).toISOString().split("T")[0]
+    const dates = oneWay ? [departure] : [departure, returnDay]
+    if (
+      dates.some(
+        (date) =>
+          !date ||
+          date.length !== 10 ||
+          move(date).length !== 10 ||
+          move(date).startsWith("0000"),
+      )
+    ) {
+      setError("Choose valid dates before shifting.")
+      return
+    }
+    setDeparture(move(departure))
+    if (!oneWay) setReturnDay(move(returnDay))
+    setError("")
+  }
+  function review(next: "dates" | "travelers" | "budget") {
+    setDeparture(start)
+    setReturnDay(end)
     setChildren(trip.children ?? 0)
     setError("")
     setEditing(next)
@@ -78,7 +109,13 @@ export default function TripSummary({
     if (disabled) return
     const values = new FormData(event.currentTarget)
     let prompt: string
-    if (editing === "dates") {
+    const limit = String(values.get("budget") ?? "")
+    const budget = limit
+      ? `Set my total budget USD ${limit} for the whole party for ${scope}. Exclude other costs.`
+      : ""
+    if (editing === "budget") {
+      prompt = budget + " Keep all other trip details."
+    } else if (editing === "dates") {
       const newStart = String(values.get("start") ?? "")
       const newEnd = String(values.get("end") ?? "")
       if (
@@ -93,7 +130,7 @@ export default function TripSummary({
         )
         return
       }
-      if (newStart === start && (oneWay || newEnd === end)) {
+      if (!limit && newStart === start && (oneWay || newEnd === end)) {
         setError("Choose a different date before searching.")
         return
       }
@@ -121,6 +158,7 @@ export default function TripSummary({
       }
       prompt = `Change the traveler count to ${adultCount} ${adultCount === 1 ? "adult" : "adults"} and ${children} ${children === 1 ? "child" : "children"}${children ? ` (ages ${ages.join(", ")})` : ""}. Keep the other trip details.`
     }
+    if (editing === "dates" && limit) prompt += " " + budget
     setEditing(null)
     dialog.current?.close()
     setExpanded(false)
@@ -139,7 +177,7 @@ export default function TripSummary({
   )
   const editor = (
     <div id={controlsId}>
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1 max-[380px]:text-xs max-[380px]:[&>button]:px-1">
         <button
           type="button"
           disabled={disabled}
@@ -158,18 +196,33 @@ export default function TripSummary({
         >
           Edit travelers
         </button>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={editing === "budget"}
+          className={actionStyle}
+          onClick={() => review("budget")}
+        >
+          Set budget
+        </button>
       </div>
       {editing && !disabled && (
         <form
           key={editing}
-          aria-label={editing === "dates" ? "Review dates" : "Review travelers"}
+          aria-label={
+            editing === "dates"
+              ? "Review dates"
+              : editing === "budget"
+                ? "Review budget"
+                : "Review travelers"
+          }
           onSubmit={submit}
           className={
             "mt-2 space-y-2 border-t border-travel-border py-2" +
             (compact ? "" : " max-h-[45dvh] overflow-y-auto")
           }
         >
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(7.75rem,100%),1fr))] gap-2">
             {editing === "dates" ? (
               <>
                 <label className="space-y-1">
@@ -178,7 +231,8 @@ export default function TripSummary({
                     className={fieldStyle}
                     type="date"
                     name="start"
-                    defaultValue={start}
+                    value={departure}
+                    onChange={(e) => setDeparture(e.target.value)}
                     required
                   />
                 </label>
@@ -189,13 +243,14 @@ export default function TripSummary({
                       className={fieldStyle}
                       type="date"
                       name="end"
-                      defaultValue={end}
+                      value={returnDay}
+                      onChange={(e) => setReturnDay(e.target.value)}
                       required
                     />
                   </label>
                 )}
               </>
-            ) : (
+            ) : editing === "budget" ? null : (
               <>
                 <label className="space-y-1">
                   Adults
@@ -242,6 +297,42 @@ export default function TripSummary({
               </>
             )}
           </div>
+          {editing === "dates" && (
+            <div className="flex flex-wrap items-center gap-1 max-[380px]:text-xs">
+              <span className="sr-only sm:not-sr-only">
+                Shift {oneWay ? "departure" : "both dates"}
+              </span>
+              {[-1, 1].map((delta) => (
+                <button
+                  type="button"
+                  disabled={!departure || (!oneWay && !returnDay)}
+                  className={actionStyle}
+                  key={delta}
+                  onClick={() => shift(delta)}
+                >
+                  {delta < 0 ? "1 day earlier" : "1 day later"}
+                </button>
+              ))}
+            </div>
+          )}
+          {(editing === "budget" || editing === "dates") && (
+            <label className="block">
+              Total budget (USD){editing === "dates" ? " · Optional" : ""}
+              <input
+                className={fieldStyle}
+                name="budget"
+                type="number"
+                step="0.01"
+                min="0.01"
+                max="999999999"
+                required={editing === "budget"}
+                placeholder="Enter amount"
+              />
+              <span className="text-xs">
+                Covers {scope} for the whole party.
+              </span>
+            </label>
+          )}
           {editing === "dates" &&
             trip.search_type === "full_trip" &&
             (trip.hotel_check_in_date || trip.hotel_check_out_date) && (

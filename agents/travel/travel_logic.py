@@ -17,10 +17,15 @@ Key functions:
 import logging
 import math
 from datetime import datetime, timedelta
+from functools import lru_cache
+from time import perf_counter
 from typing import Optional
 
 from config.config import TRAVEL_HOTEL_CHECKIN_GAP_HOURS
-from agents.travel.lodging import assess_accommodation, assess_timing
+from agents.travel.lodging import (
+    assess_accommodation, hotel_arrival, stay_window, timing_decision, timing_details,
+)
+from common.travel_timing import record_stage
 
 logger = logging.getLogger("lungo.travel.travel_logic")
 
@@ -330,30 +335,45 @@ def find_cheapest_plan(
     if not quality:
         rating_policy, quality = "unfiltered", eligible_hotels
 
-    candidates = []
+    started = perf_counter()
+    times = {}
+    nights_for = lru_cache(maxsize=128)(_stay_nights)
+    prepared = []
+    for hotel in quality:
+        ci = check_in_date or hotel.get("check_in_date")
+        co = check_out_date or hotel.get("check_out_date")
+        price = _hotel_stay_price(hotel, ci, co, nights_for)
+        if price is not None:
+            stay = stay_window(hotel, ci, co, times=times)
+            prepared.append((hotel, price, stay, accommodation[id(hotel)]))
+
+    best_rank = None
+    checked = 0
+    evaluated = 0
     for flight in flights:
-        arrival = extract_arrival_datetime(flight)
-        for hotel in quality:
-            lodging = accommodation[id(hotel)]
-            ci = check_in_date or hotel.get("check_in_date")
-            co = check_out_date or hotel.get("check_out_date")
-            timing = assess_timing(flight, hotel, ci, co, gap)
-            if timing["timing_status"] == "incompatible":
+        flight_price = _valid_quote_price(flight.get("price"))
+        if flight_price is None:
+            continue
+        arrived = hotel_arrival(flight, gap)
+        evaluated += len(prepared)
+        for hotel, hotel_price, stay, lodging in prepared:
+            status, _ = timing_decision(arrived, stay)
+            if status == "incompatible":
                 continue
-            # Quote may omit dates if legacy callers did not pass them. In that
-            # case use the quote's stay metadata and retain the assessment's
-            # needs-confirmation status if those dates are also absent.
-            flight_price = _valid_quote_price(flight.get("price"))
-            hotel_price = _hotel_stay_price(hotel, ci, co)
-            if flight_price is None or hotel_price is None:
-                continue
-            total = flight_price + hotel_price
-            status_rank = 0 if timing["timing_status"] == "compatible" else 1
-            lodging_rank = 0 if lodging["status"] == "matched" else 1
-            candidates.append((status_rank, lodging_rank, total, flight, hotel, timing, lodging, arrival))
-    if not candidates:
+            checked += 1
+            rank = (status != "compatible", lodging["status"] != "matched", flight_price + hotel_price)
+            # Strict comparison preserves the first result on exact ties.
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                winner = flight, hotel, lodging, arrived, stay
+
+    record_stage("plan_matching", started, pairs=evaluated, eligible_pairs=checked)
+    if best_rank is None:
         return None
-    _, _, total, flight, hotel, timing, lodging, arrival = min(candidates, key=lambda x: (x[0], x[1], x[2]))
+    flight, hotel, lodging, arrived, stay = winner
+    total = best_rank[2]
+    timing = timing_details(arrived, stay)
+    arrival = extract_arrival_datetime(flight)
     arrival_text = arrival.strftime("%Y-%m-%d %H:%M") if arrival else ""
     selected_hotel = dict(hotel)
     selected_hotel.update({
@@ -377,7 +397,7 @@ def find_cheapest_plan(
         "accommodation_assessment": lodging,
         "provisional": timing["timing_status"] != "compatible" or lodging["status"] == "unknown",
         "selection": {
-            "rating_policy": rating_policy, "combinations_checked": len(candidates),
+            "rating_policy": rating_policy, "combinations_checked": checked,
             "min_overall_rating": min_overall_rating, "min_location_rating": min_location_rating,
         },
     }
@@ -393,16 +413,19 @@ def _valid_quote_price(value):
     return amount if amount > 0 and math.isfinite(amount) else None
 
 
-def _hotel_stay_price(hotel, check_in, check_out):
+def _hotel_stay_price(hotel, check_in, check_out, nights_for):
     """Return a full-stay quote; never treat a nightly rate as the stay total."""
     if hotel.get("total_price") is not None:
         return _valid_quote_price(hotel.get("total_price"))
     nightly = _valid_quote_price(hotel.get("price"))
     if nightly is None:
         return None
-    try:
-        nights = (datetime.strptime(str(check_out)[:10], "%Y-%m-%d").date()
-                  - datetime.strptime(str(check_in)[:10], "%Y-%m-%d").date()).days
-    except (TypeError, ValueError):
-        return None
+    nights = nights_for(str(check_in)[:10], str(check_out)[:10])
     return nightly * nights if nights > 0 else None
+
+
+def _stay_nights(start, end):
+    try:
+        return (datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")).days
+    except ValueError:
+        return 0

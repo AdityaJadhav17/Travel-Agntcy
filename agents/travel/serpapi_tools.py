@@ -312,7 +312,13 @@ async def search_flights(
                         logger.warning("Could not publish verified flight preview")
                 return data
 
-            tasks = [asyncio.create_task(lookup(flight, token)) for flight, token in candidates_with_tokens]
+            # Identical tokens use identical provider parameters within this search.
+            # Share the lookup only, retaining every original candidate and its order.
+            by_token = {}
+            for flight, token in candidates_with_tokens:
+                if token not in by_token:
+                    by_token[token] = asyncio.create_task(lookup(flight, token))
+            tasks = list(by_token.values())
             try:
                 # gather preserves input order, so every response remains paired
                 # with the exact outbound itinerary that supplied its token.
@@ -323,10 +329,11 @@ async def search_flights(
                         task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
                 raise
-            looked_up = list(zip((flight for flight, _ in candidates_with_tokens), return_options))
+            responses = dict(zip(by_token, return_options, strict=True))
+            looked_up = [(flight, responses[token]) for flight, token in candidates_with_tokens]
             completed = [(flight, data) for flight, data in looked_up
                          if data is not None]
-            incomplete = len(completed) != len(tasks)
+            incomplete = len(completed) != len(looked_up)
             if refresh and incomplete:
                 raise ProviderUnavailable("Could not check the saved return flight. Please retry.")
             if flight_timing:

@@ -5,7 +5,8 @@ helpers deliberately do not infer room privacy from occupancy or a listing name.
 """
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from typing import NamedTuple
 
 from config.config import TRAVEL_HOTEL_CHECKIN_GAP_HOURS
 
@@ -102,7 +103,6 @@ def _parse_date(value):
 
 
 def _parse_time(value):
-    value = _text(value)
     if not value:
         return None
     value = re.sub(r"\s+", " ", value).strip()
@@ -126,66 +126,77 @@ def _parse_arrival(value):
     return None
 
 
-def assess_timing(flight, hotel, check_in_date=None, check_out_date=None, gap_hours=None):
-    """Assess whether a flight arrival can fit a quoted hotel stay.
+class StayWindow(NamedTuple):
+    start: date | None
+    end: date | None
+    opening: time | None
+    closing: time | None
+    checkout: time | None
 
-    Missing time/date evidence never becomes confirmed. The configured airport
-    buffer is an estimate; arrival dates are treated as destination-local only
-    when the provider supplies a full local datetime (as SerpAPI does).
-    """
-    flight, hotel = flight or {}, hotel or {}
-    check_in_date = check_in_date or hotel.get("check_in_date")
-    check_out_date = check_out_date or hotel.get("check_out_date")
-    ci, co = _parse_date(check_in_date), _parse_date(check_out_date)
+
+def stay_window(hotel, check_in_date=None, check_out_date=None, *, times=None):
+    def parse_time(value):
+        if times is None:
+            return _parse_time(value)
+        if value not in times:
+            times[value] = _parse_time(value)
+        return times[value]
+
+    return StayWindow(
+        _parse_date(check_in_date or hotel.get("check_in_date")),
+        _parse_date(check_out_date or hotel.get("check_out_date")),
+        parse_time(_text(hotel.get("check_in_time"))),
+        parse_time(_text(hotel.get("check_in_end_time"))),
+        parse_time(_text(hotel.get("check_out_time"))),
+    )
+
+
+def hotel_arrival(flight, gap_hours):
     arrival = _parse_arrival(flight.get("arrival_time"))
-    reasons = []
-    status = "needs_confirmation"
-    arrived = None
+    gap = TRAVEL_HOTEL_CHECKIN_GAP_HOURS if gap_hours is None else gap_hours
+    return arrival + timedelta(hours=gap) if arrival else None
+
+
+def timing_decision(arrived, stay):
+    """Rank using destination-local evidence without formatting each pair."""
+    ci, co, opening, closing, checkout = stay
     if ci is None or co is None:
-        reasons.append("stay_dates_missing_or_invalid")
-    elif co <= ci:
-        status = "incompatible"
-        reasons.append("invalid_stay_dates")
-    elif arrival is None:
-        reasons.append("arrival_time_missing_or_invalid")
-    else:
-        gap = TRAVEL_HOTEL_CHECKIN_GAP_HOURS if gap_hours is None else gap_hours
-        arrived = arrival + timedelta(hours=gap)
-        if arrived.date() > co:
-            status = "incompatible"
-            reasons.append("arrival_at_or_after_checkout")
-        elif arrived.date() == co:
-            checkout = _parse_time(hotel.get("check_out_time"))
-            if checkout and arrived.time() >= checkout:
-                status = "incompatible"
-                reasons.append("arrival_at_or_after_checkout")
-            else:
-                status = "needs_confirmation"
-                reasons.append("arrival_on_checkout_date_needs_confirmation")
-        elif arrived.date() < ci:
-            status = "needs_confirmation"
-            reasons.append("arrival_before_checkin_date")
-        elif arrived.date() > ci:
-            status = "needs_confirmation"
-            reasons.append("prior_night_booking_or_late_arrival_needs_confirmation")
-        else:
-            opening = _parse_time(hotel.get("check_in_time"))
-            closing = _parse_time(hotel.get("check_in_end_time"))
-            if opening and arrived.time() < opening:
-                status = "compatible"
-                reasons.append("early_arrival_wait_for_checkin")
-            elif closing and arrived.time() > closing:
-                status = "needs_confirmation"
-                reasons.append("arrival_after_provider_checkin_window")
-            elif closing:
-                status = "compatible"
-                reasons.append("arrival_within_provider_checkin_window")
-            elif opening:
-                status = "compatible"
-                reasons.append("arrival_after_provider_checkin_opening")
-            else:
-                status = "needs_confirmation"
-                reasons.append("provider_checkin_time_unknown")
+        return "needs_confirmation", "stay_dates_missing_or_invalid"
+    if co <= ci:
+        return "incompatible", "invalid_stay_dates"
+    if arrived is None:
+        return "needs_confirmation", "arrival_time_missing_or_invalid"
+    day = arrived.date()
+    if day > co or (day == co and checkout and arrived.time() >= checkout):
+        return "incompatible", "arrival_at_or_after_checkout"
+    if day == co:
+        return "needs_confirmation", "arrival_on_checkout_date_needs_confirmation"
+    if day < ci:
+        return "needs_confirmation", "arrival_before_checkin_date"
+    if day > ci:
+        return "needs_confirmation", "prior_night_booking_or_late_arrival_needs_confirmation"
+    if opening and arrived.time() < opening:
+        return "compatible", "early_arrival_wait_for_checkin"
+    if closing and arrived.time() > closing:
+        return "needs_confirmation", "arrival_after_provider_checkin_window"
+    if closing:
+        return "compatible", "arrival_within_provider_checkin_window"
+    if opening:
+        return "compatible", "arrival_after_provider_checkin_opening"
+    return "needs_confirmation", "provider_checkin_time_unknown"
+
+
+def assess_timing(flight, hotel, check_in_date=None, check_out_date=None, gap_hours=None):
+    """Assess a single quote with the same policy used for bulk matching."""
+    stay = stay_window(hotel or {}, check_in_date, check_out_date)
+    return timing_details(hotel_arrival(flight or {}, gap_hours), stay)
+
+
+def timing_details(arrival, stay):
+    ci, co = stay.start, stay.end
+    status, reason = timing_decision(arrival, stay)
+    reasons = [reason]
+    arrived = arrival if ci and co and co > ci else None
     return {
         "timing_status": status,
         "timing_reason_codes": reasons,

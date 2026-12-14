@@ -153,3 +153,25 @@ def test_external_cancellation_awaits_all_return_workers(monkeypatch):
         await search
     assert cancelled == 3
   asyncio.run(scenario())
+
+
+def test_duplicate_tokens_share_only_the_current_search(monkeypatch):
+    calls = []
+
+    async def provider(params):
+        token = params.get("departure_token")
+        if not token:
+            return {"best_flights": [_flight(1, "a"), _flight(2, "a"), _flight(3, "b")]}
+        calls.append(token)
+        return {"best_flights": [_return(100 + len(calls))]}
+
+    monkeypatch.setattr(serp, "_request_search", provider)
+
+    async def scenario():
+        for expected in ([101, 101, 102], [103, 103, 104]):
+            results = await serp.search_flights("AAA", "BBB", "2027-01-01", "2027-01-05")
+            assert [f["price"] for f in results] == expected
+            assert all("return_lookup_incomplete" not in f for f in results)
+
+    asyncio.run(scenario())
+    assert calls == ["a", "b", "a", "b"]

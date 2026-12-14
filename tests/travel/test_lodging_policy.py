@@ -103,3 +103,25 @@ def test_provider_parser_keeps_unknown_time_and_only_explicit_accommodation_fiel
     assert provider["property_type"] == "Hotel"
     assert provider["room_type"] is None
     assert "check_in_end_time" not in provider
+
+
+def test_matching_stable_ties_timing_and_pair_counts(caplog):
+    import json
+    flight = {"price": 100, "arrival_time": "2026-12-10 23:00"}
+    hotel = {"name": "First", "price": 50, "check_in_date": "2026-12-11",
+             "check_out_date": "2026-12-13", "check_in_time": "15:00"}
+    flights = [flight, dict(flight), {**flight, "price": False},
+               {**flight, "arrival_time": "2026-12-14 12:00"}]
+    hotels = [hotel, {**hotel, "name": "Second"}, {**hotel, "price": None}]
+    with caplog.at_level("INFO", logger="lungo.travel.timing"):
+        plan = find_cheapest_plan(flights, hotels, gap_hours=2)
+    assert plan["flight"] is flight
+    assert plan["hotel"]["name"] == "First"
+    assert plan["selection"]["combinations_checked"] == 4
+    assert plan["timing_assessment"] == assess_timing(flight, hotel, gap_hours=2)
+    assert plan["total_price"] == 200
+    record, = [json.loads(r.message.removeprefix("travel_timing ")) for r in caplog.records
+               if r.name == "lungo.travel.timing"]
+    assert record["stage"] == "plan_matching"
+    assert (record["pairs"], record["eligible_pairs"]) == (6, 4)
+    assert "First" not in str(record)

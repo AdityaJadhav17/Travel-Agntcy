@@ -137,3 +137,10 @@ export function flightOrders(
   )
   return orders
 }
+
+const quoteCurrency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+})
+export const usd = (value: number | null) =>
+  value === null ? "Price unavailable" : quoteCurrency.format(value)

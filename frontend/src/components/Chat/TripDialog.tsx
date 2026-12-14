@@ -5,12 +5,14 @@ export default function TripDialog({
   dialog,
   trigger,
   title,
+  wide,
   onClose,
   children,
 }: {
   dialog: RefObject<HTMLDialogElement | null>
   trigger: RefObject<HTMLButtonElement | null>
   title: string
+  wide?: boolean
   onClose?: () => void
   children: ReactNode
 }) {
@@ -22,7 +24,10 @@ export default function TripDialog({
         onClose?.()
         trigger.current?.focus({ preventScroll: true })
       }}
-      className="m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-travel-border bg-travel-surface px-4 pb-4 text-travel-text shadow-xl backdrop:bg-black/60"
+      className={
+        (wide ? "max-w-3xl " : "max-w-lg ") +
+        "m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-travel-border bg-travel-surface px-4 pb-4 text-travel-text shadow-xl backdrop:bg-black/60"
+      }
     >
       <div className="sticky top-0 z-10 flex items-center justify-between bg-travel-surface py-1">
         <h2 className="text-lg font-semibold">{title}</h2>

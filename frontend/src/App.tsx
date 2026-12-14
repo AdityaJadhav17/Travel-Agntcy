@@ -64,7 +64,11 @@ function useTripDetails(messages: ChatHistoryItem["messages"]) {
       }
       if (message.trip_state !== undefined) break
     }
-    return { tripContext: latestTripContext(messages), latestResultIndex }
+    return {
+      tripContext: latestTripContext(messages),
+      latestResultIndex,
+      followUpResult: parseTravelResult(messages.at(-1)?.travel_result),
+    }
   }, [messages])
 }
 const invalidateAttemptRender = (attempt: RenderAttempt) => {
@@ -109,7 +113,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
     ? (display.views.get(currentChatId) ?? idleView)
     : idleView
   const conversationMessages = currentChat?.messages ?? emptyMessages
-  const { tripContext, latestResultIndex } =
+  const { tripContext, latestResultIndex, followUpResult } =
     useTripDetails(conversationMessages)
   const isAgentLoading = view.phase === "pending"
   const partialResult = view.phase === "pending" ? view.partial : null
@@ -499,7 +503,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                           {index === conversationMessages.length - 1 &&
                             view.phase !== "deleting" && (
                               <TravelFollowUpActions
-                                result={parseTravelResult(msg.travel_result)}
+                                result={followUpResult}
                                 retryHotels={msg.retry_hotels}
                                 onAction={(prompt) =>
                                   void handleUserInput(prompt)

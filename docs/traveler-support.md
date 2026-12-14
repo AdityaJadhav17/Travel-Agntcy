@@ -1,5 +1,31 @@
 # Traveler and room constraints
 
+## Planning with search results
+
+Choose **Compare** to see two or three priced flight options side by side.
+The panel starts with the first two complete quotes from the original search.
+Use the checkboxes to swap options. On narrow screens, scroll across to see
+the third flight. **Save option** keeps a quote with the trip. Check its
+current fare before booking.
+
+Use **Sort stays** to order hotels by full-stay price, overall rating or
+location rating. **Max stay (USD)** applies to the full stay. Setting a limit
+hides properties that only have a nightly price. **Clear limit** restores
+all stays. Sorting and filtering use the existing results.
+
+Open **Timeline** to preview flights and hotel dates together. Pick a flight
+or hotel and assign activities to dates within the trip. If the flight arrives
+after the check-in date, confirm that the property will hold the room.
+The preview doesn't update the quoted trip or book anything. You can close
+and reopen it while viewing the same result. Switching trips or reloading
+clears preview edits.
+
+Under **Edit trip**, choose **Change dates** to move the dates together by
+one day at a time or enter new dates directly. Review any separately saved
+hotel dates. Add a USD budget here or choose **Set budget** to update just
+the budget. The limit covers the party's quoted airfare, full hotel stay, or
+both, depending on the search. **Search with changes** sends the request.
+
 ## Nearby arrival airports
 
 After a priced flight or trip result, choose **Compare nearby arrival airports**

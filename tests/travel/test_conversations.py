@@ -137,6 +137,33 @@ def test_conversation_stream_emits_public_events_and_saves_once(store, monkeypat
     assert store.load(conversation_id)["revision"] == 1
 
 
+def test_completion_wakes_stream_without_polling_timeout(monkeypatch):
+    async def scenario():
+        async def reply(*_):
+            await asyncio.sleep(0)
+            return {"response": "Ready"}
+
+        class Connected:
+            async def is_disconnected(self):
+                return False
+
+        original_wait = asyncio.wait_for
+
+        async def wait_for_event(awaitable, timeout):
+            try:
+                return await original_wait(awaitable, timeout)
+            except asyncio.TimeoutError:
+                pytest.fail("Completion relied on the disconnect polling timeout")
+
+        monkeypatch.setattr(main, "_conversation_response", reply)
+        monkeypatch.setattr(asyncio, "wait_for", wait_for_event)
+        response = await main.handle_stream_prompt(main.PromptRequest(prompt="test"), Connected())
+        events = [json.loads(line)["type"] async for line in response.body_iterator]
+        assert events == ["status", "text", "done"]
+
+    asyncio.run(scenario())
+
+
 def test_disconnected_stream_cancels_before_saving(store, monkeypatch):
     async def scenario():
         entered = asyncio.Event()
@@ -375,3 +402,61 @@ def test_intent_model_failure_routes_followup_without_researching_thanks(monkeyp
 @pytest.mark.parametrize('start,end', [('2027-02-30', None), ('2027-10-24', '2027-10-23'), ('2027-10-24', '2027-10-24')])
 def test_invalid_trip_dates_require_correction(start, end):
     assert TravelGraph()._validate_dates(TravelSearchArgs(start_date=start, end_date=end))
+
+
+def test_load_is_read_only_and_first_save_is_atomic(store):
+    assert store.load("unsaved")["revision"] == 0
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        assert store.load("unsaved")["messages"] == []
+        assert db.execute("SELECT COUNT(*) FROM conversations").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_first_result_and_storage_timings(store, monkeypatch, caplog, preview):
+    from agents.supervisors.travel.graph.progress import emit
+
+    async def model(*_):
+        if preview:
+            emit("verified_flight_preview", flights=[])
+            emit("result", result={"kind": "flight"})
+        return {"response": "Ready", "trip_state": {}, "travel_result": {"kind": "flight"}}
+
+    monkeypatch.setattr(main.travel_graph, "serve_conversation", model)
+    with caplog.at_level("INFO", logger="lungo.travel.timing"), TestClient(main.app) as client:
+        response = client.post("/agent/prompt/stream", json=body("private text", str(uuid4())))
+    records = [json.loads(r.message.removeprefix("travel_timing ")) for r in caplog.records
+               if r.message.startswith("travel_timing ")]
+    assert sorted(r["stage"] for r in records) == [
+        "conversation_load", "conversation_queue", "conversation_save", "first_result",
+    ]
+    assert all(r["duration_ms"] >= 0 and r["request_id"] == response.headers["x-travel-timing-id"]
+               for r in records)
+    assert "private text" not in str(records)
+
+
+def test_idle_stream_rechecks_disconnect_before_completion(monkeypatch):
+    async def scenario():
+        resume = asyncio.Event()
+
+        async def reply(*_):
+            await resume.wait()
+            return {"response": "Ready"}
+
+        class Connected:
+            polls = 0
+
+            async def is_disconnected(self):
+                self.polls += 1
+                if self.polls == 2:
+                    resume.set()
+                return False
+
+        monkeypatch.setattr(main, "_conversation_response", reply)
+        client = Connected()
+        response = await main.handle_stream_prompt(main.PromptRequest(prompt="test"), client)
+        events = [json.loads(line)["type"] async for line in response.body_iterator]
+        assert events == ["status", "text", "done"]
+        assert client.polls == 2
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=3))

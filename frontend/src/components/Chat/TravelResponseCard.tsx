@@ -15,7 +15,7 @@ import { parseTravelResult, type TravelResult } from "@/types/travelResult"
 import { formatFare } from "@/utils/flightDisplay"
 import StructuredTravelResultCard from "./StructuredTravelResultCard"
 import ActionMenu from "../Navigation/ActionMenu"
-import ReactMarkdown from "react-markdown"
+
 import {
   Plane,
   Hotel,
@@ -25,6 +25,8 @@ import {
   MapPin,
   Star,
 } from "lucide-react"
+
+const ReactMarkdown = React.lazy(() => import("react-markdown"))
 
 interface TravelResponseCardProps {
   content: string
@@ -1140,7 +1142,9 @@ const HotelCard: React.FC<{ hotel: Record<string, string> }> = ({ hotel }) => {
 // Legacy and general replies still support Markdown without injecting provider HTML.
 const SimpleMarkdown: React.FC<{ content: string }> = ({ content }) => (
   <div className="space-y-2 whitespace-pre-wrap text-travel-muted [&_a]:text-travel-accent [&_a]:underline [&_a]:underline-offset-2 [&_strong]:text-travel-text">
-    <ReactMarkdown>{content}</ReactMarkdown>
+    <React.Suspense fallback={content}>
+      <ReactMarkdown>{content}</ReactMarkdown>
+    </React.Suspense>
   </div>
 )
 
@@ -1180,7 +1184,10 @@ const TravelResponseWithBudget: React.FC<TravelResponseCardProps> = ({
     prefix && content.startsWith(prefix)
       ? content.slice(prefix.length)
       : content
-  const structured = parseTravelResult(travelResult)
+  const structured = React.useMemo(
+    () => parseTravelResult(travelResult),
+    [travelResult],
+  )
   const [detailsOpen, setDetailsOpen] = useState(false)
   const hasOriginal = Boolean(
     body.trim() && body.trim() !== structured?.notice.trim(),
@@ -1248,4 +1255,4 @@ const TravelResponseWithBudget: React.FC<TravelResponseCardProps> = ({
   )
 }
 
-export default TravelResponseWithBudget
+export default React.memo(TravelResponseWithBudget)

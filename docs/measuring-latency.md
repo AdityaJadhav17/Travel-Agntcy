@@ -76,3 +76,37 @@ errors, Stop, background-chat exclusion, reload reset and retention of completed
 samples when starting a new chat. Validation used synthetic streams and fixture
 providers, with no paid searches. The existing frontend bundle-size warning
 remains. No live latency improvement is inferred from these tests.
+
+## Backend percentiles
+
+Use a bounded log interval, one deployment version and a consistent workload.
+Enable INFO for the logger named `lungo.travel.timing`. From the repository root,
+pipe the log stream into the offline summarizer. For example, in PowerShell
+
+```powershell
+docker compose logs --since 15m --no-color travel-supervisor flight-agent hotel-agent activity-agent |
+    .venv/Scripts/python scripts/summarize_travel_timings.py
+```
+
+Use the service names for your deployment. The script prints only recognized
+metric names, counts, medians and nearest-rank p95. It skips unrelated lines.
+Keep raw logs internal. Other application loggers may contain sensitive data.
+
+- `stream` and `response` measure the HTTP lifecycle. A stream that carries an
+  application error can still complete with HTTP 200. Check client outcomes too.
+- `first_result` measures time from entry into the streaming handler to the first
+  structured result, verified preview or structured terminal fallback. A partial
+  result may precede a budget warning. Text-only turns without cards lack this sample.
+- `conversation_queue` measures successful lock acquisition per conversation.
+  `conversation_load` and `conversation_save` include thread scheduling, SQLite
+  and serialization. Replayed turns skip saving.
+- `plan_matching` measures preparation and scoring after rating filters.
+  `evaluated_pairs` counts priced candidates before timing exclusions.
+  Individual matching logs also report `eligible_pairs` after exclusions.
+- Model stages include separate classification and extraction or the optional
+  `combined_travel_decision`. Fallbacks can record both paths on one turn.
+  Agent and provider measurements are per call and may overlap.
+
+Use the request timing ID when filtering to a specific workload. Never use
+prompts, city names or conversation IDs as metric labels. The offline report
+does not upload any data or initiate model calls.

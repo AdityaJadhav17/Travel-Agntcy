@@ -55,3 +55,15 @@ async def timed(stage: str, *, category: str = "travel") -> AsyncIterator[None]:
             "duration_ms": round((perf_counter() - started) * 1000, 3),
             "request_id": current_request_id(),
         }))
+
+
+def record_stage(stage: str, started: float, *, pairs: int = 0, eligible_pairs: int = 0) -> None:
+    """Record a completed milestone using only fixed stage names and numeric counts."""
+    if not logger.isEnabledFor(logging.INFO):
+        return
+    fields = {"pairs": pairs, "eligible_pairs": eligible_pairs} if stage == "plan_matching" else {}
+    logger.info("travel_timing %s", json.dumps({
+        "stage": stage, "category": "travel", "outcome": "success",
+        "duration_ms": round((perf_counter() - started) * 1000, 3),
+        "request_id": current_request_id(), **fields,
+    }))
