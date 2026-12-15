@@ -38,3 +38,17 @@ docker compose logs --since 1h --no-color travel-supervisor flight-agent hotel-a
 ```
 
 This estimates logged work. It cannot account for missing log segments, hidden SDK retries, plan credits or vendor-specific billing rules. Reconcile estimates with the account dashboard. Keep vendor budget limits enabled. The app's prompt quota controls requests, and does not impose a dollar ceiling. The project does not deploy an external monitoring or alerting service.
+
+
+## Offline performance dashboard
+
+Generate a local HTML snapshot with the same rate card. Omit `--rates .runtime/rates.json` to inspect usage without pricing.
+
+```powershell
+docker compose logs --since 1h --no-color travel-supervisor flight-agent hotel-agent activity-agent |
+    python scripts/performance_dashboard.py --output .runtime/dashboard.html --rates .runtime/rates.json --title "Last hour"
+```
+
+Open the file locally. To add a comparison, supply `--compare before.jsonl after.jsonl` with two complete outputs of `scripts/benchmark_search_load.py` run under matching settings. The comparison is independent of the timing window. No logs, conversation IDs or prompt text are embedded. Use a non-sensitive title. The HTML loads no external resources.
+
+Only services and events included in the input count toward spend. Check for missing roles and lost logs before interpreting totals. A fixture report without model usage cannot establish real-world cost.

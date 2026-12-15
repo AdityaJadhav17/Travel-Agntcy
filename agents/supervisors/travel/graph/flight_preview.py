@@ -1,6 +1,8 @@
 """Consume the private flight stream and publish transient outbound options."""
 
 import asyncio
+from dataclasses import dataclass, field
+from hashlib import sha256
 import json
 import weakref
 from contextlib import asynccontextmanager
@@ -44,6 +46,60 @@ def preview_enabled() -> bool:
 
 
 _preview_clients = weakref.WeakKeyDictionary()
+_inflight = weakref.WeakKeyDictionary()
+
+
+@dataclass
+class _Search:
+    sinks: dict = field(default_factory=dict)
+    previews: list = field(default_factory=list)
+    task: asyncio.Task = field(init=False)
+
+    def publish(self, event):
+        # The validated stream emits at most one outbound and one verified preview.
+        self.previews.append(event)
+        for sink in self.sinks.values():
+            if sink is not None:
+                sink(event)
+
+    async def run(self, fetch):
+        token = progress_sink.set(self.publish)
+        try:
+            return await fetch()
+        finally:
+            progress_sink.reset(token)
+
+
+async def share_inventory(url, query, fetch, *, verified=False):
+    """Join private, identical public inventory reads only while the transport is busy."""
+    active = _inflight.get(asyncio.get_running_loop())
+    if (active is None or int(os.getenv("TRAVEL_SEARCH_CACHE_SECONDS", "30")) <= 0
+            or os.getenv("IDENTITY_AUTH_ENABLED", "false").strip().lower() != "false"):
+        return await fetch()
+    key = (url, verified, sha256(query.encode()).digest())
+    search = active.get(key)
+    if search is None or search.task.done():
+        if len(active) >= 128:
+            return await fetch()
+        active[key] = search = _Search()
+        search.task = asyncio.create_task(search.run(fetch))
+    waiter = object()
+    sink = progress_sink.get()
+    search.sinks[waiter] = sink
+    try:
+        if sink is not None:
+            for event in search.previews:
+                sink(event)
+        return await asyncio.shield(search.task)
+    finally:
+        del search.sinks[waiter]
+        if not search.sinks:
+            if active.get(key) is search:
+                del active[key]
+            if not search.task.done():
+                search.task.cancel()
+                await asyncio.gather(search.task, return_exceptions=True)
+
 
 
 @asynccontextmanager
@@ -51,10 +107,12 @@ async def preview_lifespan():
     loop = asyncio.get_running_loop()
     async with httpx.AsyncClient(trust_env=False, timeout=20.0) as client:
         _preview_clients[loop] = client
+        _inflight[loop] = {}
         try:
             yield
         finally:
             _preview_clients.pop(loop)
+            _inflight.pop(loop)
 
 
 @asynccontextmanager

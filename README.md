@@ -3,6 +3,8 @@
 AI travel planning through a LangGraph supervisor and three A2A search agents.
 The existing React interface supports full trips, flights, hotels, and activities.
 
+See the [deployment verdict](docs/deployment-readiness.md) and [offline dashboard guide](docs/monitoring-and-costs.md).
+
 ## Architecture
 
 ```text
@@ -157,7 +159,7 @@ processes with Ctrl+C and NATS with `docker compose stop nats`.
 | Activity agent | Internal `activity-agent:9003` | A2A card; localhost:9003 only in native development |
 | NATS | Internal `nats:4222` | Required A2A transport; host-dev override exposes loopback only |
 | NATS health | Internal `nats:8222/healthz` | Broker health |
-| Grafana | http://localhost:3001 | Optional dashboards |
+| Grafana | http://localhost:3001 | Optional dashboards, requires `GRAFANA_ADMIN_PASSWORD` |
 | ClickHouse | http://localhost:8123; native port 9000 | Optional trace storage |
 | OTEL collector | ports 4317/4318 | Optional telemetry ingestion |
 | MCE API / engine | ports 8080 / 8001 | Optional analytics |

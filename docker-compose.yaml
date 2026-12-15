@@ -135,6 +135,8 @@ services:
     env_file:
       - .env
     environment:
+      # Keep the optional Grafana password out of the supervisor's env_file.
+      - GRAFANA_ADMIN_PASSWORD=
       # Transport settings (NATS for A2A communication)
       - TRAVEL_CONVERSATION_DB=/data/conversations.sqlite3
       - TRAVEL_SECURITY_DB=/data/security.sqlite3
@@ -150,7 +152,7 @@ services:
       - OTLP_HTTP_ENDPOINT=${OTLP_HTTP_ENDPOINT:-http://otel-collector:4318}
       # Identity auth (disabled by default)
       - IDENTITY_AUTH_ENABLED=${IDENTITY_AUTH_ENABLED:-false}
-      - IDENTITY_SERVICE_API_KEY=${IDENTITY_SERVICE_API_KEY_TRAVEL_SUPERVISOR:-dummy_api_key}
+      - IDENTITY_SERVICE_API_KEY=${IDENTITY_SERVICE_API_KEY_TRAVEL_SUPERVISOR:-}
       # SerpAPI (backup - agents have their own)
       - SERPAPI_API_KEY=${SERPAPI_API_KEY}
       - TRAVEL_HOTEL_CHECKIN_GAP_HOURS=${TRAVEL_HOTEL_CHECKIN_GAP_HOURS:-2}
@@ -278,14 +280,20 @@ services:
     profiles: ["observability"]
     image: grafana/grafana
     container_name: grafana-lungo
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        : "$${GF_SECURITY_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD for observability}"
+        test "$$GF_SECURITY_ADMIN_PASSWORD" != admin || exit 1
+        exec /run.sh
     ports:
       - "127.0.0.1:3001:3000"
     environment:
       - GF_INSTALL_PLUGINS=grafana-clickhouse-datasource
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
       - GF_USERS_ALLOW_SIGN_UP=false
-      - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_ANONYMOUS_ENABLED=false
     volumes:
       - ./config/docker/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
       - ./config/docker/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml

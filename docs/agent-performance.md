@@ -93,4 +93,4 @@ foreach ($grace in '0','2') {
 }
 ~~~
 
-The separate command `python scripts/evaluate_live_routing.py --live` uses configured model quota for up to twelve calls and prints only case labels, outcomes, field mismatches, timing and token counts. It does not make travel provider requests.
+The separate command `python scripts/evaluate_live_routing.py --live` uses configured model quota for up to 100 calls in pairs and prints only case labels, outcomes, field mismatches, timing and token counts. It does not make travel provider requests.

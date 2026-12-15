@@ -32,7 +32,7 @@ from agents.flight.card import AGENT_CARD as FLIGHT_AGENT_CARD
 from agents.hotel.card import AGENT_CARD as HOTEL_AGENT_CARD
 from agents.activity.card import AGENT_CARD as ACTIVITY_AGENT_CARD
 from agents.supervisors.travel.graph.shared import get_factory
-from agents.supervisors.travel.graph.flight_preview import FlightPreviewError, agent_http_client, fetch_flight_preview, preview_enabled
+from agents.supervisors.travel.graph.flight_preview import FlightPreviewError, agent_http_client, fetch_flight_preview, preview_enabled, share_inventory
 from config.config import (
     DEFAULT_MESSAGE_TRANSPORT,
     TRANSPORT_SERVER_ENDPOINT,
@@ -89,6 +89,12 @@ async def _send_a2a_message(agent_card, message: str) -> str:
         and DEFAULT_MESSAGE_TRANSPORT.upper() == "NATS"
         and (agent_card is HOTEL_AGENT_CARD or agent_card is ACTIVITY_AGENT_CARD)
     )
+    if direct:
+        return await share_inventory(agent_card.url, message, lambda: _send_request(agent_card, message, True))
+    return await _send_request(agent_card, message, False)
+
+
+async def _send_request(agent_card, message, direct):
     if not direct:
         factory = get_factory()
         if not factory:
@@ -208,10 +214,16 @@ async def _search_flights_internal(
     message += " party:" + party.model_dump_json()
     try:
         if allow_preview and not is_one_way and return_date and preview_enabled():
-            return await fetch_flight_preview(
-                f"{FLIGHT_AGENT_CARD.url.rstrip('/')}/internal/flight-preview", message,
-                **({"verified_preview": True} if allow_verified_preview else {}),
-            )
+            url = f"{FLIGHT_AGENT_CARD.url.rstrip('/')}/internal/flight-preview"
+
+            async def fetch():
+                return await fetch_flight_preview(
+                    url, message, **({"verified_preview": True} if allow_verified_preview else {}),
+                )
+
+            if getattr(flight_timing, "refresh_saved_fare", False):
+                return await fetch()
+            return await share_inventory(url, message, fetch, verified=allow_verified_preview)
         result = await _send_a2a_message(FLIGHT_AGENT_CARD, message)
         return result
     except (A2AAgentError, FlightPreviewError) as e:

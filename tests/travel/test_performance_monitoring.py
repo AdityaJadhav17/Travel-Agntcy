@@ -85,3 +85,32 @@ def test_cost_report_rejects_invalid_rates_and_counts_incomplete_calls():
     assert report["estimated_usd"] == 0.01
     with pytest.raises(ValueError):
         estimate(lines, {"provider_per_attempt": -1})
+
+
+def test_dashboard_is_aggregate_only(tmp_path):
+    from scripts.performance_dashboard import comparison, render
+
+    log = ['travel_usage {"role":"intent","input_tokens":100,"output_tokens":10,"outcome":"success"}',
+           'travel_request_timing {"request_id":"private","mode":"stream","outcome":"completed","duration_ms":42}']
+    path = tmp_path / "load.jsonl"
+    path.write_text('{"users":10,"dates":"same","completed":10,"done":[10,100,120]}')
+    html = render(log, {}, "<script>", comparison(path, path))
+    assert "Unavailable" in html and "private" not in html and "<script>" not in html
+    assert "42.00" in html and "+0.0%" in html
+    priced = render(log, {"intent_uncached_input_per_million": 1, "intent_output_per_million": 2}, "")
+    assert "$0.000120" in priced
+
+
+def test_local_deployment_checks_do_not_disclose_values():
+    from scripts.check_local_deployment import issues
+
+    services = {k: {} for k in ("flight-agent", "hotel-agent", "activity-agent", "nats")}
+    env = {"TRAVEL_ACCESS_KEY": "x" * 32, "TRAVEL_SECURITY_ENABLED": "true"}
+    services["travel-supervisor"] = {"environment": env}
+    assert not list(issues(services))
+    services["flight-agent"]["ports"] = [{"host_ip": "0.0.0.0"}]
+    services["grafana"] = {"environment": {}}
+    env.update(IDENTITY_AUTH_ENABLED="true", IDENTITY_SERVICE_API_KEY="xxx")
+    warnings = list(issues(services))
+    assert len(warnings) == 5
+    assert "xxx" not in str(warnings)
