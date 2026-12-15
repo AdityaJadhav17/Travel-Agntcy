@@ -58,7 +58,7 @@ async def preview_lifespan():
 
 
 @asynccontextmanager
-async def _preview_client():
+async def agent_http_client():
     client = _preview_clients.get(asyncio.get_running_loop())
     if client is not None:
         yield client
@@ -75,7 +75,7 @@ async def fetch_flight_preview(url: str, query: str, *, verified_preview: bool =
     """Make one request. A failed stream must not launch a second search."""
     try:
         async with timed("flight_preview_round_trip", category="flight"):
-            async with _preview_client() as client:
+            async with agent_http_client() as client:
                 async with client.stream("POST", url, json={
                     "query": query, "timing_id": current_request_id(),
                     **({"verified_preview": True} if verified_preview else {}),

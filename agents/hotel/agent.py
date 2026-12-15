@@ -64,7 +64,7 @@ class HotelSearchAgent:
         if not user_msg:
             return {"messages": [AIMessage(content="No hotel search request received.")]}
         
-        logger.info(f"Hotel agent received request: {user_msg.content}")
+        logger.info("Hotel agent received request")
         
         try:
             # Parse the request
@@ -89,7 +89,7 @@ class HotelSearchAgent:
             return {"messages": [AIMessage(content=response)]}
             
         except Exception as e:
-            logger.error(f"Error searching hotels: {e}")
+            logger.error(f"Error searching hotels: {type(e).__name__}")
             return {"messages": [AIMessage(content=json.dumps({"status": "error", "message": str(e)}))]}
     
     def _parse_request(self, message: str) -> dict:

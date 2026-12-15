@@ -8,6 +8,8 @@ x-python: &python
 x-env: &environment
   TRACING_ENABLED: "false"
   IDENTITY_AUTH_ENABLED: "false"
+  TRAVEL_PARALLEL_AGENTS_ENABLED: ${TRAVEL_PARALLEL_AGENTS_ENABLED:-false}
+  TRAVEL_RETURN_GRACE_SECONDS: ${TRAVEL_RETURN_GRACE_SECONDS:-2}
   TRAVEL_SEARCH_CACHE_SECONDS: ${TRAVEL_SEARCH_CACHE_SECONDS:-0}
   TRAVEL_FLIGHT_PREVIEW_ENABLED: ${TRAVEL_FLIGHT_PREVIEW_ENABLED:-false}
   TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED: ${TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED:-false}
@@ -71,7 +73,9 @@ services:
       retries: 40
   hotel-agent:
     <<: *python
-    environment: *environment
+    environment:
+      <<: *environment
+      HOTEL_AGENT_HOST: "0.0.0.0"
     command: ["uv", "run", "--no-sync", "python", "-m", "agents.hotel.server"]
     networks: [test]
     depends_on:
@@ -84,7 +88,9 @@ services:
       retries: 40
   activity-agent:
     <<: *python
-    environment: *environment
+    environment:
+      <<: *environment
+      ACTIVITY_AGENT_HOST: "0.0.0.0"
     command: ["uv", "run", "--no-sync", "python", "-m", "agents.activity.server"]
     networks: [test]
     depends_on:

@@ -16,6 +16,7 @@ import logging
 import asyncio
 import re
 import math
+import os
 import weakref
 import httpx
 from collections.abc import Callable
@@ -25,7 +26,8 @@ from datetime import datetime
 from config.config import SERPAPI_API_KEY, SERPAPI_BASE_URL
 from agents.travel.flight_timing import FlightSearchTiming, FlightTiming, spread_departures
 from agents.travel.party import TravelParty
-from common.travel_timing import timed
+from common.travel_timing import timed, record_stage
+from time import perf_counter
 from agents.travel.provider_http import provider_concurrency_limit, provider_http_client, search_cache
 
 logger = logging.getLogger("lungo.travel.serpapi_tools")
@@ -200,8 +202,7 @@ async def search_flights(
     is_one_way = not include_return_flights or not return_date
     trip_type = "one-way" if is_one_way else "round-trip"
     
-    logger.info(f"Searching {trip_type} flights: {origin} -> {destination}, {outbound_date}" + 
-                (f" to {return_date}" if return_date and not is_one_way else ""))
+    logger.info("Searching %s flights", trip_type)
     
     # Validate API key is configured
     if not SERPAPI_API_KEY:
@@ -242,7 +243,7 @@ async def search_flights(
         
         # Check for API errors in response
         if "error" in data:
-            logger.error(f"SerpAPI error: {data['error']}")
+            logger.error("SerpAPI rejected the request")
             raise Exception(f"SerpAPI error: {data['error']}")
         
         # Combine best_flights and other_flights for comprehensive results
@@ -301,20 +302,37 @@ async def search_flights(
                     logger.warning("Could not publish outbound flight preview")
 
             verified_published = False
+            grace = float(os.getenv("TRAVEL_RETURN_GRACE_SECONDS", "2"))
+            running = set()
+            deadline = return_deadline
 
             async def lookup(flight, token):
-                nonlocal verified_published
+                nonlocal verified_published, deadline
+                started = perf_counter()
                 try:
-                    async with asyncio.timeout_at(return_deadline):
+                    async with asyncio.timeout_at(deadline) as timer:
+                        running.add(timer)
                         data = await _request_provider({**params, "departure_token": token})
-                except (TimeoutError, ProviderUnavailable):
+                except TimeoutError:
+                    record_stage("return_deadline", started)
                     return None
+                except ProviderUnavailable:
+                    return None
+                finally:
+                    running.discard(timer)
                 if on_verified_preview is not None and not verified_published:
                     try:
                         selected = _lowest_return_quote(data, flight_timing)
                         if selected and (card := _verified_preview(flight, selected, params)):
                             on_verified_preview(card)
                             verified_published = True
+                            # Only unfiltered previews may finish early. Preserve the hard
+                            # deadline for saved fares, explicit constraints and comparisons.
+                            if not flight_timing and grace > 0:
+                                deadline = min(return_deadline, asyncio.get_running_loop().time() + grace)
+                                for active in running:
+                                    if not active.expired():
+                                        active.reschedule(deadline)
                     except Exception:
                         logger.warning("Could not publish verified flight preview")
                 return data
@@ -378,7 +396,7 @@ async def search_flights(
         return all_flights
         
     except httpx.HTTPError as e:
-        logger.error(f"HTTP error searching flights: {e}")
+        logger.error(f"HTTP error searching flights: {type(e).__name__}")
         raise Exception(f"Failed to search flights: {e}")
 
 
@@ -489,7 +507,7 @@ def _parse_return_flight(flight_group: dict) -> Optional[dict]:
             "price": flight_group.get("price", 0),
         }
     except Exception as e:
-        logger.warning(f"Failed to parse return flight: {e}")
+        logger.warning(f"Failed to parse return flight: {type(e).__name__}")
         return None
 
 
@@ -580,7 +598,7 @@ def _parse_flight(flight_group: dict) -> Optional[dict]:
             "return_flight": return_flight_info,
         }
     except Exception as e:
-        logger.warning(f"Failed to parse flight: {e}")
+        logger.warning(f"Failed to parse flight: {type(e).__name__}")
         return None
 
 
@@ -619,7 +637,7 @@ async def search_hotels(
     """
     party = TravelParty.model_validate(party.model_dump()) if party else TravelParty()
     occupancy_params = party.hotel_parameters()
-    logger.info(f"Searching hotels in {location}, {check_in_date} to {check_out_date}")
+    logger.info("Searching hotels")
     
     # Validate API key is configured
     if not SERPAPI_API_KEY:
@@ -646,7 +664,7 @@ async def search_hotels(
         
         # Check for API errors in response
         if "error" in data:
-            logger.error(f"SerpAPI error: {data['error']}")
+            logger.error("SerpAPI rejected the request")
             raise Exception(f"SerpAPI error: {data['error']}")
         
         # Parse hotel properties from response
@@ -665,7 +683,7 @@ async def search_hotels(
         return hotels
         
     except httpx.HTTPError as e:
-        logger.error(f"HTTP error searching hotels: {e}")
+        logger.error(f"HTTP error searching hotels: {type(e).__name__}")
         raise Exception(f"Failed to search hotels: {e}")
 
 
@@ -764,7 +782,7 @@ def _parse_hotel(property_data: dict, check_in_date: str, check_out_date: str = 
             "amenities": amenities,
         }
     except Exception as e:
-        logger.warning(f"Failed to parse hotel: {e}")
+        logger.warning(f"Failed to parse hotel: {type(e).__name__}")
         return None
 
 
@@ -804,7 +822,7 @@ async def search_activities(
         >>> activities = await search_activities("San Jose, CA", "attractions")
         >>> print(activities[0]["name"], activities[0]["rating"])
     """
-    logger.info(f"Searching activities in {location}, type: {activity_type}")
+    logger.info("Searching activities")
     
     # Validate API key is configured
     if not SERPAPI_API_KEY:
@@ -825,7 +843,7 @@ async def search_activities(
         
         # Check for API errors in response
         if "error" in data:
-            logger.error(f"SerpAPI error: {data['error']}")
+            logger.error("SerpAPI rejected the request")
             raise Exception(f"SerpAPI error: {data['error']}")
         
         # Parse local results from response
@@ -841,7 +859,7 @@ async def search_activities(
         return activities
         
     except httpx.HTTPError as e:
-        logger.error(f"HTTP error searching activities: {e}")
+        logger.error(f"HTTP error searching activities: {type(e).__name__}")
         raise Exception(f"Failed to search activities: {e}")
 
 
@@ -911,5 +929,5 @@ def _parse_activity(place_data: dict) -> Optional[dict]:
             "longitude": longitude,
         }
     except Exception as e:
-        logger.warning(f"Failed to parse activity: {e}")
+        logger.warning(f"Failed to parse activity: {type(e).__name__}")
         return None

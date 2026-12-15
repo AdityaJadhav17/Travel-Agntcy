@@ -93,11 +93,11 @@ class FlightAgentExecutor(AgentExecutor):
                 parts=[Part(TextPart(text=output))],
             )
 
-            logger.info("Flight agent output: %s", output[:100] if output else "empty")
+            logger.info("Flight agent finished")
 
             await event_queue.enqueue_event(message)              
         except Exception as e:
-            logger.error(f'Error during flight search: {e}')
+            logger.error("Flight search failed (%s)", type(e).__name__)
             raise ServerError(error=InternalError()) from e
         
     async def cancel(

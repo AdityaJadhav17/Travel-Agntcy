@@ -76,7 +76,7 @@ def extract_arrival_datetime(flight: dict) -> Optional[datetime]:
         except ValueError:
             continue
     
-    logger.warning(f"Could not parse arrival time: {arrival_time_str}")
+    logger.warning("Could not parse arrival time")
     return None
 
 

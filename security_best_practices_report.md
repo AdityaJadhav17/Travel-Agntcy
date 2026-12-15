@@ -1,3 +1,56 @@
+# Travel application security and privacy review
+
+14 December 2026 · Local single-owner deployment
+
+## Executive summary
+
+Keep this release restricted to its trusted single-owner environment. The Python dependency gate failed on four advisories for a transitive dependency. The npm audit passed. The new application telemetry records counts and durations and excludes prompt content. Existing local history, third-party processing, and operational logs still need a retention policy before deployment for other users.
+
+Scope included FastAPI admission controls, the frontend and its stored data, outbound model and inventory requests, Docker and nginx settings, service transports, SQLite, CI dependency records and existing regression tests. This was a defensive source and configuration review plus tests using synthetic data. External infrastructure, deployed network controls, provider-side retention and historical logs were outside the review. Priorities reflect impact on this project, not external severity ratings.
+
+## High priority
+
+### 01 · Python dependency gate remains blocked
+
+The locked export lists orjson 3.12.0 via langgraph-sdk and langsmith. The project audit reported PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405 and PYSEC-2026-4406. The scanner provided no fixed versions. The [PyPI release metadata](https://pypi.org/pypi/orjson/json) also listed all four for 3.13.0 at review time. These are package findings. Application-level impact has not been established.
+
+Keep the [audit policy](scripts/ci/audit_policy.py) and empty exception list. Recheck for an upstream fix before release, refresh the lock with a compatible patched release and rerun the export and audit. Do not assume upgrading to 3.13.0 clears this gate. The npm audit of frontend production and development dependencies returned zero findings at review time.
+
+### 02 · One owner per deployment
+
+The [security middleware](agents/supervisors/travel/security.py#L202) and [store](agents/supervisors/travel/conversations.py#L81) share a single owner. All authorized sessions access the same collection of conversations. Multiple unrelated users would lack separate data ownership. Keep UI and API on their [loopback bindings](docker-compose.yaml#L157). Require per-account data isolation and shared quota enforcement before a hosted multi-user rollout.
+
+The local defaults use explicit cookie origins, HttpOnly sessions, request-size limits, limited login attempts, two active prompts, a per-minute limit and persistent daily quota. HTTPS deployments should use the existing secure-cookie configuration. The load tests use the isolated fixture stack with these protections disabled. Their concurrency results do not change the local owner's quota.
+
+### 03 · Historical credential remediation
+
+The November review below recorded a previously committed Identity credential. Rotation status was not available in this checkout. Verify revocation with the owner and replace the credential if still active. Do not copy it into issues or logs.
+
+## Medium priority
+
+### 04 · Travel data retention and shared devices
+
+The browser persists [history](frontend/src/hooks/useTripHistory.ts#L12) and [saved itineraries](frontend/src/stores/savedFlights.ts#L160) in local storage. [SQLite](agents/supervisors/travel/conversations.py#L81) persists conversations and replay responses. Signing out expires the session cookie. It does not erase those records. Use a private device profile, restrict volume and backup access, and define retention, deletion and recovery policy before shared use. Provide a clear-on-device option separately from server deletion. See [OWASP browser storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html).
+
+### 05 · Operational logs and external processing
+
+The previous graph and service logs included request text, extracted travel details and provider output fragments. The changes remove these payloads from ordinary travel search logging, reduce exception output and restrict the [model usage callback](common/travel_usage.py#L18) to numeric counters, controlled roles, outcomes and opaque request IDs. This does not sanitize historical logs, third-party diagnostics or optional traces. Limit access to log exports and expire previous records in accordance with retention requirements. Review any tracing changes separately. See [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
+
+The model receives travel context, which may include previous turns. Travel providers receive the requested itinerary and party parameters. Use synthetic data for benchmarks. Before inviting others, publish a data-flow notice and verify the providers' retention terms. The [inventory cache](agents/travel/search_cache.py#L29) is process-local and expires reuse after 30 seconds by default. Expired bytes can stay in memory until another request or shutdown. Set TRAVEL_SEARCH_CACHE_SECONDS=0 to disable reuse. No model replies or conversation histories are cached there.
+
+### 06 · Service boundaries
+
+The [parallel agent path](agents/supervisors/travel/graph/tools.py#L84) uses only the fixed hotel and activity cards on the private Docker network. Identity-enabled deployments retain the existing transport. The private service ports are not published to the host in the normal stack. Keep that network restricted to trusted services. The supervisor currently inherits the project environment file. Narrow it to explicitly required settings before expanding the deployment.
+
+## Additional protections and verification
+
+- [nginx](docker/nginx.conf#L6) now adds no-referrer, content-type protection and restrictions on framing, base URLs and embedded objects. This is a partial CSP. A broader script and connection allowlist needs separate compatibility testing.
+- The [Markdown renderer](frontend/src/components/Chat/TravelResponseCard.tsx#L1146) skips embedded HTML and remote Markdown images. Ordinary links remain user-directed.
+- The source review found only the environment example among tracked environment files. Local credentials and generated benchmark logs were excluded from Git. This is not a certification of historical secret hygiene.
+- Validation covers the existing security and privacy tests, cancellation, identity transport selection, response correlation, cache ownership, saved-fare refresh and telemetry redaction. See [local controls](docs/local-security.md) and [measurement instructions](docs/measuring-latency.md).
+
+---
+
 # PR and security remediation, 2026-11-07
 
 The combined branch addresses all six open dependency PRs, fixes both dependency

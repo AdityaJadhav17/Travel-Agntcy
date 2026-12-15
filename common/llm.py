@@ -11,6 +11,7 @@ from config.config import (
 from langchain_litellm import ChatLiteLLM
 from langchain_openai import ChatOpenAI
 
+from common.travel_usage import TravelUsage
 import common.chat_lite_llm_shim as chat_lite_llm_shim # our drop-in client
 
 logger = logging.getLogger("lungo.common.llm")
@@ -39,6 +40,7 @@ def get_llm(streaming: bool = True, *, role: str | None = None):
     if not model:
         raise ValueError("ACTION REQUIRED: add LLM_MODEL")
 
+    callbacks = [TravelUsage(role)]
     proxy_base_url = os.getenv("LITELLM_PROXY_BASE_URL")
     proxy_api_key = os.getenv("LITELLM_PROXY_API_KEY")
     if model.startswith(("openai/gpt-6-", "gpt-6-")):
@@ -48,7 +50,7 @@ def get_llm(streaming: bool = True, *, role: str | None = None):
             raise ValueError(f"Unsupported LLM_REASONING_EFFORT: {LLM_REASONING_EFFORT}")
         return ChatOpenAI(
             model=model.removeprefix("openai/"),
-            streaming=streaming,
+            streaming=streaming, callbacks=callbacks,
             use_responses_api=True,
             reasoning={"effort": LLM_REASONING_EFFORT},
             store=False,
@@ -58,10 +60,10 @@ def get_llm(streaming: bool = True, *, role: str | None = None):
         logger.info("Using LLM via LiteLLM proxy: %s", proxy_base_url)
         return ChatOpenAI(
             base_url=proxy_base_url, model=model, api_key=proxy_api_key,
-            streaming=streaming,
+            streaming=streaming, callbacks=callbacks,
         )
 
-    llm = ChatLiteLLM(model=model, streaming=streaming)
+    llm = ChatLiteLLM(model=model, streaming=streaming, callbacks=callbacks)
     if model.startswith("oauth2/"):
         llm.client = chat_lite_llm_shim
     return llm

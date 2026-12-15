@@ -380,7 +380,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 logger.warning("Intent classification unavailable: %s", type(exc).__name__)
                 intent = ""
 
-        logger.info(f"Supervisor classified intent as: {intent}")
+        logger.info("Supervisor classified intent")
 
         if intent == NodeStates.EXPLAIN and not mixed:
             return {"next_node": NodeStates.EXPLAIN}
@@ -520,7 +520,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                         is_one_way=trip.is_one_way, party=trip, **trip.flight_search_options(),
                     ), timeout=PROVIDER_TIMEOUT_SECONDS)
                 except (Exception, asyncio.TimeoutError):
-                    logger.warning("Date comparison search unavailable for %s", departure)
+                    logger.warning("Date comparison search unavailable")
                     return None
             matching = []
             for flight in flights:
@@ -708,7 +708,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 hotel_location, params.hotel_check_in_date or params.start_date,
                 params.hotel_check_out_date or params.end_date, party=params)
         except Exception:
-            logger.exception("Failed to refresh selected flight or search replacement hotels")
+            logger.error("Failed to refresh selected flight or search replacement hotels")
             return self._quoted_response(
                 "I couldn't check replacement quotes right now. Your previous recommendation remains saved; please try again."
             )
@@ -828,7 +828,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
             try:
                 activities = await asyncio.wait_for(get_activities_via_a2a(location, "things to do"), timeout=PROVIDER_TIMEOUT_SECONDS)
             except (Exception, asyncio.TimeoutError) as exc:
-                logger.warning("Activity search failed: %s", exc)
+                logger.warning("Activity search failed: %s", type(exc).__name__)
                 emit("error", component="activities", message="Activity provider unavailable")
         response = self._format_travel_plan(plan, params, activities, hotel_check_out)
         if plan.get("provisional"):
@@ -974,7 +974,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         if not user_msg:
             return {"messages": [AIMessage(content="I didn't receive your travel request. Please tell me your origin, destination, and travel dates.")]}
 
-        logger.info(f"Processing travel search: {user_msg.content}")
+        logger.info("Processing travel search")
 
         # Step 1: Extract travel parameters using structured output
         try:
@@ -997,7 +997,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                         "search_params": state.get("search_params") or {}}
             return {"messages": [AIMessage(content="Please check your trip details. Use whole-number counts: 1–9 adults, 0–8 children with ages 0–17, and 1–9 requested rooms. I have kept your previous trip details.")]}
         except Exception as e:
-            logger.error(f"Failed to extract travel params: {e}")
+            logger.error(f"Failed to extract travel params: {type(e).__name__}")
             saved = state.get("search_params") or {}
             try:
                 question = self._missing_details(TravelSearchArgs.model_validate(saved))
@@ -1186,7 +1186,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 "Example: 'What things to do in San Francisco?'"
             )]}
         
-        logger.info(f"Searching activities only for location: {location}")
+        logger.info("Searching activities")
         
         try:
             emit("status", component="activities", message="Searching activities")
@@ -1202,7 +1202,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                     "travel_result": travel_result("activity_only", params, activities=activities)}
             
         except Exception as e:
-            logger.error(f"Error searching activities: {e}")
+            logger.error(f"Error searching activities: {type(e).__name__}")
             emit("error", component="activities", message="Activity provider unavailable")
             return self._quoted_response("The activity provider is unavailable. Please try again later.")
 
@@ -1234,7 +1234,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 clarification += "- **Check-out Date**: When do you want to check out?\n"
             return {"messages": [AIMessage(content=clarification)]}
         
-        logger.info(f"Searching hotels only for location: {location}, {params.start_date} to {params.end_date}")
+        logger.info("Searching hotels")
         
         try:
             emit("status", component="hotels", message="Searching hotels")
@@ -1268,7 +1268,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                                                     hotel_check_out_date=hotel_end)}
             
         except Exception as e:
-            logger.error(f"Error searching hotels: {e}")
+            logger.error(f"Error searching hotels: {type(e).__name__}")
             emit("error", component="hotels", message="Hotel provider unavailable")
             return self._quoted_response("The hotel provider is unavailable. Please try again later.")
 
@@ -1297,7 +1297,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
             )]}
         
         trip_type = "one-way" if params.is_one_way else "round-trip"
-        logger.info(f"Searching {trip_type} flights only: {params.origin} -> {params.destination}")
+        logger.info("Searching %s flights", trip_type)
         timing = params.flight_timing
         pinned = timing.pinned_outbound if isinstance(timing, FlightSearchTiming) else None
         flexible = bool(timing and timing.outbound_departure_fallback)
@@ -1367,7 +1367,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                     "recommendation": capture_flight_recommendation(selected_flights, params)}
             
         except Exception as e:
-            logger.error(f"Error searching flights: {e}")
+            logger.error(f"Error searching flights: {type(e).__name__}")
             emit("error", component="flights", message="Flight provider unavailable")
             return self._quoted_response("The flight provider is unavailable. Please try again later.")
 
@@ -1434,7 +1434,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                         is_one_way=params.is_one_way, party=params, **params.flight_search_options(),
                     ), timeout=PROVIDER_TIMEOUT_SECONDS)
                 except (Exception, asyncio.TimeoutError):
-                    logger.exception("Nearby flight search failed for %s", arrival.airport.code)
+                    logger.error("Nearby flight search failed")
                     failed_airports.append(arrival.airport.code)
                     return None
             matching = []
@@ -1475,7 +1475,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                         target.municipality, target.country, target.region,
                     ), timeout=10)
                 except (Exception, asyncio.TimeoutError):
-                    logger.warning("Driving route unavailable for %s", arrival.airport.code)
+                    logger.warning("Driving route unavailable")
                     route = None
             return arrival, quote, price, route
 
@@ -1539,7 +1539,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 hotel_checkout_date = params.start_date
         
         trip_type = "one-way" if params.is_one_way else "round-trip"
-        logger.info(f"Searching full trip ({trip_type}): {params.origin} -> {params.destination}")
+        logger.info("Searching full trip (%s)", trip_type)
         
         try:
             # Search for flights
@@ -1600,7 +1600,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                     hotel_location, hotel_checkin_date, hotel_checkout_date, party=params,
             ), timeout=PROVIDER_TIMEOUT_SECONDS)
             except (Exception, asyncio.TimeoutError):
-                logger.exception("Hotel search failed after flights were found")
+                logger.error("Hotel search failed after flights were found")
                 emit("error", component="hotels", message="Hotel provider unavailable")
                 return self._partial_full_trip_response(params, flights, hotel_checkout_date, "error")
             
@@ -1620,7 +1620,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
             return await self._complete_full_trip(params, flights, hotels, hotel_checkout_date, hotel_location)
             
         except Exception as e:
-            logger.exception("Error during full trip search: %s", e)
+            logger.error("Error during full trip search: %s", type(e).__name__)
             emit("error", component="trip", message="Trip search unavailable")
             return self._quoted_response("The trip search could not finish. Please try again later.")
 
@@ -1667,7 +1667,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         """
         extraction_llm = get_llm(streaming=False, role="extraction").with_structured_output(TravelSearchArgs, strict=False)
         result = await extraction_llm.ainvoke(self._extraction_prompt(user_message))
-        logger.info(f"Extracted params: {result}")
+        logger.info("Extracted params")
         return self._normalize_airport_codes(result)
 
     @staticmethod
@@ -1988,13 +1988,11 @@ List any missing parameters in missing_params field."""
                 # User provided city name - store it and convert to airport code
                 params.origin_city = original_origin.title()  # Store original city name
                 params.origin = city_to_airport[origin_lower]
-                logger.info(f"Converting origin '{original_origin}' to airport code '{params.origin}'")
             else:
                 # User provided airport code - look up city name for display
                 airport_code = original_origin.upper()
                 params.origin = airport_code
                 params.origin_city = airport_to_city.get(airport_code, original_origin)
-                logger.info(f"Origin is airport code '{airport_code}', city: '{params.origin_city}'")
         
         # Check if destination needs conversion
         if params.destination:
@@ -2005,13 +2003,11 @@ List any missing parameters in missing_params field."""
                 # User provided city name - store it and convert to airport code
                 params.destination_city = original_dest.title()  # Store original city name for hotel search
                 params.destination = city_to_airport[dest_lower]
-                logger.info(f"Converting destination '{original_dest}' to airport code '{params.destination}', keeping city '{params.destination_city}' for hotels")
             else:
                 # User provided airport code - look up city name for hotel search
                 airport_code = original_dest.upper()
                 params.destination = airport_code
                 params.destination_city = airport_to_city.get(airport_code, original_dest)
-                logger.info(f"Destination is airport code '{airport_code}', city for hotels: '{params.destination_city}'")
         
         return params
 
@@ -2470,7 +2466,6 @@ Set should_continue to FALSE if:
         should_continue = response.should_continue and not is_duplicate
         next_node = NodeStates.SUPERVISOR if should_continue else END
 
-        logger.info(f"Reflection: continue={should_continue}, reason={response.reason}")
         
         return {"next_node": next_node}
 
@@ -2554,7 +2549,6 @@ Set should_continue to FALSE if:
             ValueError: If prompt is empty
             RuntimeError: If no valid response is generated
         """
-        logger.debug(f"Received prompt: {prompt}")
         
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Prompt must be a non-empty string.")
@@ -2592,7 +2586,6 @@ Set should_continue to FALSE if:
         Raises:
             ValueError: If prompt is empty
         """
-        logger.debug(f"Received streaming prompt: {prompt}")
         
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Prompt must be a non-empty string.")

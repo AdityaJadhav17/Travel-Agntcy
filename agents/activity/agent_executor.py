@@ -93,11 +93,11 @@ class ActivityAgentExecutor(AgentExecutor):
                 parts=[Part(TextPart(text=output))],
             )
 
-            logger.info("Activity agent output: %s", output[:100] if output else "empty")
+            logger.info("Activity agent finished")
 
             await event_queue.enqueue_event(message)              
         except Exception as e:
-            logger.error(f'Error during activity search: {e}')
+            logger.error("Activity search failed (%s)", type(e).__name__)
             raise ServerError(error=InternalError()) from e
         
     async def cancel(

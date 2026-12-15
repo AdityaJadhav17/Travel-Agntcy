@@ -175,3 +175,66 @@ def test_duplicate_tokens_share_only_the_current_search(monkeypatch):
 
     asyncio.run(scenario())
     assert calls == ["a", "b", "a", "b"]
+
+
+def test_verified_quote_shortens_wait_for_stalled_returns(monkeypatch):
+    async def scenario():
+        monkeypatch.setenv("TRAVEL_RETURN_GRACE_SECONDS", "0.03")
+        stopped = asyncio.Event()
+        previews = []
+
+        async def provider(params):
+            token = params.get("departure_token")
+            if not token:
+                return {"best_flights": [_flight(1, "slow"), _flight(2, "fast")]}
+            if token == "slow":
+                try:
+                    await asyncio.Future()
+                finally:
+                    stopped.set()
+            return {"best_flights": [_return(210)]}
+
+        monkeypatch.setattr(serp, "_request_search", provider)
+        quotes = await asyncio.wait_for(serp.search_flights(
+            "AAA", "BBB", "2027-01-01", "2027-01-05", on_verified_preview=previews.append,
+        ), timeout=1)
+        assert stopped.is_set() and previews[0]["total_usd"] == 210
+        assert all(q["return_lookup_incomplete"] for q in quotes)
+        assert quotes[1]["return_flight"]["price"] == 210
+
+    asyncio.run(scenario())
+
+
+def test_return_already_cleaning_up_on_timeout_is_not_rescheduled(monkeypatch):
+    async def scenario():
+        expiring = asyncio.Event()
+        release = asyncio.Event()
+        original = asyncio.timeout_at
+        calls = 0
+
+        def staggered_deadlines(deadline):
+            nonlocal calls
+            calls += 1
+            return original(asyncio.get_running_loop().time() if calls == 1 else deadline)
+
+        async def provider(params):
+            token = params.get("departure_token")
+            if not token:
+                return {"best_flights": [_flight(1, "slow"), _flight(2, "fast")]}
+            if token == "slow":
+                try:
+                    await asyncio.Future()
+                finally:
+                    expiring.set()
+                    await release.wait()
+            await expiring.wait()
+            return {"best_flights": [_return(150)]}
+
+        monkeypatch.setenv("TRAVEL_RETURN_GRACE_SECONDS", "2")
+        monkeypatch.setattr(serp, "_request_search", provider)
+        monkeypatch.setattr(asyncio, "timeout_at", staggered_deadlines)
+        result = await serp.search_flights("AAA", "BBB", "2027-01-01", "2027-01-05",
+                                           on_verified_preview=lambda _: release.set())
+        assert result[1]["price"] == 150 and result[0]["return_lookup_incomplete"]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))

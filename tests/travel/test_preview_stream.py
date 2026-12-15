@@ -68,7 +68,7 @@ def test_preview_pool_reuses_client_and_closes_after_lifespan(stream):
 
     async def scenario():
         async with preview.preview_lifespan():
-            async with preview._preview_client() as client:
+            async with preview.agent_http_client() as client:
                 assert not client.is_closed
             for _ in range(2):
                 assert await preview.fetch_flight_preview("http://fixture/search", "flights") == "ok"

@@ -73,7 +73,7 @@ class FlightSearchAgent:
         if not user_msg:
             return {"messages": [AIMessage(content="No flight search request received.")]}
         
-        logger.info(f"Flight agent received request: {user_msg.content}")
+        logger.info("Flight agent received request")
         
         try:
             # Parse the request
@@ -101,7 +101,7 @@ class FlightSearchAgent:
                 )]}
             
             trip_type = "one-way" if is_one_way else "round-trip"
-            logger.info(f"Searching {trip_type} flights: {params['origin']} -> {params['destination']}")
+            logger.info("Searching %s flights", trip_type)
             
             # Search for flights using SerpAPI
             # For one-way, pass outbound_date as return_date too (the API handles type:2)
@@ -123,7 +123,7 @@ class FlightSearchAgent:
             return {"messages": [AIMessage(content=response)]}
             
         except Exception as e:
-            logger.error(f"Error searching flights: {e}")
+            logger.error(f"Error searching flights: {type(e).__name__}")
             return {"messages": [AIMessage(content=json.dumps({"status": "error", "message": str(e)}))]}
     
     def _parse_request(self, message: str) -> dict:

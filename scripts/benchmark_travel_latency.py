@@ -24,7 +24,7 @@ def returned(price: int) -> dict:
     }]}
 
 
-async def sample(cap: int, delays: tuple[float, float, float]) -> dict:
+async def sample(cap: int, delays: tuple[float, float, float], preview=False) -> dict:
     os.environ["TRAVEL_PROVIDER_CONCURRENCY"] = str(cap)
     started = time.perf_counter()
     outbound_done = None
@@ -46,16 +46,23 @@ async def sample(cap: int, delays: tuple[float, float, float]) -> dict:
     original = serpapi_tools._request_search
     serpapi_tools._request_search = fixture
     try:
-        results = await serpapi_tools.search_flights("AAA", "BBB", "2027-01-01", "2027-01-05")
+        results = await serpapi_tools.search_flights(
+            "AAA", "BBB", "2027-01-01", "2027-01-05",
+            on_verified_preview=(lambda _: None) if preview else None,
+        )
     finally:
         serpapi_tools._request_search = original
     done = (time.perf_counter() - started) * 1000
-    assert [result["price"] for result in results] == [100, 200, 300]
-    assert all(result["return_flight"] for result in results)
+    checked = [row for row in results if row.get("return_flight")]
+    assert checked and all(row["price"] == int(row["departure_token"][-1]) * 100 for row in checked)
+    if not preview:
+        assert len(checked) == 3
+    if len(checked) != 3:
+        assert all(row["return_lookup_incomplete"] for row in results)
     return {"outbound_ready_ms": round(outbound_done, 3),
             "first_return_ready_ms": round((min(return_ready) - started) * 1000, 3),
             "return_enrichment_ms": round(done - outbound_done, 3),
-            "done_ms": round(done, 3), "result_count": len(results), "provider_calls": calls}
+            "done_ms": round(done, 3), "checked": len(checked), "result_count": len(results), "provider_calls": calls}
 
 
 def main():
@@ -66,6 +73,7 @@ def main():
     delays.add_argument("--return-delays-ms", type=float, nargs=3, metavar=("FIRST", "SECOND", "THIRD"),
                         help="Delay each of the three token lookups independently")
     parser.add_argument("--caps", type=int, nargs="+", default=[1, 3], choices=range(1, 11))
+    parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
     return_delays = args.return_delays_ms or [args.delay_ms] * 3
     if args.samples < 1 or any(not math.isfinite(delay) or delay < 0 for delay in return_delays):
@@ -74,7 +82,7 @@ def main():
         measurements = []
         first_returns = []
         for number in range(1, args.samples + 1):
-            value = asyncio.run(sample(cap, tuple(delay / 1000 for delay in return_delays)))
+            value = asyncio.run(sample(cap, tuple(delay / 1000 for delay in return_delays), args.preview))
             record = {"type": "sample", "scenario": "return_enrichment_fixture",
                       "cap": cap, "sample": number, **value}
             measurements.append(value["return_enrichment_ms"])

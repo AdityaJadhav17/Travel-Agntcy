@@ -93,11 +93,11 @@ class HotelAgentExecutor(AgentExecutor):
                 parts=[Part(TextPart(text=output))],
             )
 
-            logger.info("Hotel agent output: %s", output[:100] if output else "empty")
+            logger.info("Hotel agent finished")
 
             await event_queue.enqueue_event(message)              
         except Exception as e:
-            logger.error(f'Error during hotel search: {e}')
+            logger.error("Hotel search failed (%s)", type(e).__name__)
             raise ServerError(error=InternalError()) from e
         
     async def cancel(

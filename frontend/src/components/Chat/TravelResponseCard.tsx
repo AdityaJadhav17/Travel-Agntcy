@@ -1143,7 +1143,9 @@ const HotelCard: React.FC<{ hotel: Record<string, string> }> = ({ hotel }) => {
 const SimpleMarkdown: React.FC<{ content: string }> = ({ content }) => (
   <div className="space-y-2 whitespace-pre-wrap text-travel-muted [&_a]:text-travel-accent [&_a]:underline [&_a]:underline-offset-2 [&_strong]:text-travel-text">
     <React.Suspense fallback={content}>
-      <ReactMarkdown>{content}</ReactMarkdown>
+      <ReactMarkdown skipHtml disallowedElements={["img"]}>
+        {content}
+      </ReactMarkdown>
     </React.Suspense>
   </div>
 )

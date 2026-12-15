@@ -255,10 +255,10 @@ async def handle_prompt(request: PromptRequest):
     except ConversationConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as ve:
-        logger.error(f"Invalid input: {ve}")
+        logger.error(f"Invalid input: {type(ve).__name__}")
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
-        logger.error(f"Error processing travel request: {e}")
+        logger.error(f"Error processing travel request: {type(e).__name__}")
         raise HTTPException(status_code=500, detail="Travel request failed. Please try again.")
 
 
@@ -314,7 +314,7 @@ async def handle_stream_prompt(prompt_request: PromptRequest, request: Request):
                     yield json.dumps({"type": "error", "component": "request", "message": str(exc), "status": 409}) + "\n"
                     return
                 except Exception:
-                    logger.exception("Travel stream failed")
+                    logger.error("Travel stream failed")
                     yield json.dumps({"type": "error", "component": "request",
                                       "message": "Travel search failed. Please try again."}) + "\n"
                     return

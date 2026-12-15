@@ -64,7 +64,7 @@ class ActivitySearchAgent:
         if not user_msg:
             return {"messages": [AIMessage(content="No activity search request received.")]}
         
-        logger.info(f"Activity agent received request: {user_msg.content}")
+        logger.info("Activity agent received request")
         
         try:
             # Parse the request
@@ -87,7 +87,7 @@ class ActivitySearchAgent:
             return {"messages": [AIMessage(content=response)]}
             
         except Exception as e:
-            logger.error(f"Error searching activities: {e}")
+            logger.error(f"Error searching activities: {type(e).__name__}")
             return {"messages": [AIMessage(content=json.dumps({"status": "error", "message": str(e)}))]}
     
     def _parse_request(self, message: str) -> dict:

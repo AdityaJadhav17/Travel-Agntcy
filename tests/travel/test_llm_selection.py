@@ -1,7 +1,7 @@
 """Model routing keeps the live provider path stable and enables GPT-6 Responses."""
 
 import asyncio
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -22,7 +22,7 @@ def test_gpt6_role_override_uses_stateless_responses(monkeypatch):
     assert llm.get_llm(streaming=False, role="intent") is client.return_value
     client.assert_called_once_with(
         model="gpt-6-sol", streaming=False, use_responses_api=True,
-        reasoning={"effort": "low"}, store=False,
+        reasoning={"effort": "low"}, store=False, callbacks=ANY,
     )
 
 
@@ -35,7 +35,7 @@ def test_unset_role_keeps_existing_litellm_model(monkeypatch):
     monkeypatch.delenv("LITELLM_PROXY_API_KEY", raising=False)
 
     assert llm.get_llm(role="extraction") is client.return_value
-    client.assert_called_once_with(model="openai/gpt-5.2", streaming=True)
+    client.assert_called_once_with(model="openai/gpt-5.2", streaming=True, callbacks=ANY)
 
 
 def test_gpt6_refuses_chat_only_proxy(monkeypatch):

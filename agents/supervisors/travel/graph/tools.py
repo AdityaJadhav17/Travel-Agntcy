@@ -10,6 +10,7 @@ via NATS transport.
 """
 
 import logging
+import os
 import json
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from ioa_observe.sdk.decorators import tool as ioa_tool_decorator
 
 from a2a.types import (
     SendMessageRequest,
+    SendMessageResponse,
     MessageSendParams,
     Message,
     Part,
@@ -30,7 +32,7 @@ from agents.flight.card import AGENT_CARD as FLIGHT_AGENT_CARD
 from agents.hotel.card import AGENT_CARD as HOTEL_AGENT_CARD
 from agents.activity.card import AGENT_CARD as ACTIVITY_AGENT_CARD
 from agents.supervisors.travel.graph.shared import get_factory
-from agents.supervisors.travel.graph.flight_preview import FlightPreviewError, fetch_flight_preview, preview_enabled
+from agents.supervisors.travel.graph.flight_preview import FlightPreviewError, agent_http_client, fetch_flight_preview, preview_enabled
 from config.config import (
     DEFAULT_MESSAGE_TRANSPORT,
     TRANSPORT_SERVER_ENDPOINT,
@@ -80,21 +82,26 @@ async def _send_a2a_message(agent_card, message: str) -> str:
     Raises:
         A2AAgentError: If communication fails
     """
-    factory = get_factory()
-    if not factory:
-        raise A2AAgentError("Factory not initialized")
-    
-    transport = _get_transport()
-    if not transport:
-        raise A2AAgentError("Transport not initialized")
-    
+    # Only fixed internal service cards can use the private HTTP transport.
+    direct = (
+        os.getenv("TRAVEL_PARALLEL_AGENTS_ENABLED", "false").lower() == "true"
+        and os.getenv("IDENTITY_AUTH_ENABLED", "false").strip().lower() == "false"
+        and DEFAULT_MESSAGE_TRANSPORT.upper() == "NATS"
+        and (agent_card is HOTEL_AGENT_CARD or agent_card is ACTIVITY_AGENT_CARD)
+    )
+    if not direct:
+        factory = get_factory()
+        if not factory:
+            raise A2AAgentError("Factory not initialized")
+        transport = _get_transport()
+        if not transport:
+            raise A2AAgentError("Transport not initialized")
+
     try:
-        # Create A2A client
-        client = await factory.create_client(
-            "A2A",
-            agent_topic=A2AProtocol.create_agent_topic(agent_card),
-            transport=transport,
-        )
+        if not direct:
+            client = await factory.create_client(
+                "A2A", agent_topic=A2AProtocol.create_agent_topic(agent_card), transport=transport,
+            )
 
         # Create request (matching the exact pattern from original code)
         request = SendMessageRequest(
@@ -114,7 +121,16 @@ async def _send_a2a_message(agent_card, message: str) -> str:
         agent_name = str(getattr(agent_card, "name", "unknown")).lower()
         category = "flight" if "flight" in agent_name else "hotel" if "hotel" in agent_name else "activity"
         async with timed("a2a_round_trip", category=category):
-            response = await client.send_message(request)
+            if direct:
+                async with agent_http_client() as http:
+                    reply = await http.post(agent_card.url, json=request.model_dump(
+                        mode="json", by_alias=True, exclude_none=True))
+                    reply.raise_for_status()
+                    response = SendMessageResponse.model_validate_json(reply.content)
+                    if response.root.id != request.id:
+                        raise A2AAgentError("Agent response identifier mismatch")
+            else:
+                response = await client.send_message(request)
         logger.info("Response received from A2A agent %s", agent_card.name)
         
         # Parse response (matching the exact pattern from original code)
@@ -136,7 +152,7 @@ async def _send_a2a_message(agent_card, message: str) -> str:
     except A2AAgentError:
         raise  # Re-raise our custom exceptions
     except Exception as e:
-        logger.error(f"Failed to communicate with '{agent_card.name}': {e}")
+        logger.error(f"Failed to communicate with '{agent_card.name}': {type(e).__name__}")
         raise A2AAgentError(f"Failed to communicate with '{agent_card.name}'. Details: {e}")
 
 
@@ -178,7 +194,7 @@ async def _search_flights_internal(
     party = TravelParty.model_validate(party.model_dump()) if party else TravelParty()
     party.require_supported("flight_only")
     trip_type = "one-way" if is_one_way else "round-trip"
-    logger.info(f"Sending A2A request to Flight Agent ({trip_type}): {origin} -> {destination}")
+    logger.info("Sending %s flight request", trip_type)
     
     # Format message for the flight agent
     # For one-way flights, include type:oneway flag and omit return date
@@ -199,7 +215,7 @@ async def _search_flights_internal(
         result = await _send_a2a_message(FLIGHT_AGENT_CARD, message)
         return result
     except (A2AAgentError, FlightPreviewError) as e:
-        logger.error(f"Flight search A2A error: {e}")
+        logger.error(f"Flight search A2A error: {type(e).__name__}")
         return json.dumps({"status": "error", "message": str(e)})
 
 
@@ -221,7 +237,7 @@ async def _search_hotels_internal(
     Returns:
         JSON string with hotel results
     """
-    logger.info(f"Sending A2A request to Hotel Agent: {location}")
+    logger.info("Sending A2A request to Hotel Agent")
     
     # Format message for the hotel agent
     party = TravelParty.model_validate(party.model_dump()) if party else TravelParty()
@@ -232,7 +248,7 @@ async def _search_hotels_internal(
         result = await _send_a2a_message(HOTEL_AGENT_CARD, message)
         return result
     except A2AAgentError as e:
-        logger.error(f"Hotel search A2A error: {e}")
+        logger.error(f"Hotel search A2A error: {type(e).__name__}")
         return json.dumps({"status": "error", "message": str(e)})
 
 
@@ -380,7 +396,7 @@ async def _search_activities_internal(location: str, activity_type: str = "thing
     Returns:
         JSON string with activity results
     """
-    logger.info(f"Sending A2A request to Activity Agent: {location}")
+    logger.info("Sending A2A request to Activity Agent")
     
     # Format message for the activity agent
     # Replace spaces with underscores in location to handle parsing
@@ -391,7 +407,7 @@ async def _search_activities_internal(location: str, activity_type: str = "thing
         result = await _send_a2a_message(ACTIVITY_AGENT_CARD, message)
         return result
     except A2AAgentError as e:
-        logger.error(f"Activity search A2A error: {e}")
+        logger.error(f"Activity search A2A error: {type(e).__name__}")
         return json.dumps({"status": "error", "message": str(e)})
 
 
@@ -453,7 +469,7 @@ async def find_best_travel_plan(
     """
     # Use city name for hotels, airport code for flights
     hotel_location = destination_city or destination
-    logger.info(f"Tool: Finding best plan via A2A: {origin} -> {destination}, hotels in {hotel_location}, {start_date} to {end_date}")
+    logger.info("Tool: Finding best plan via A2A")
     
     try:
         (party or TravelParty()).require_supported("full_trip")
@@ -530,5 +546,5 @@ async def find_best_travel_plan(
         return result.strip()
         
     except Exception as e:
-        logger.error(f"Error finding best travel plan: {e}")
+        logger.error(f"Error finding best travel plan: {type(e).__name__}")
         return f"Error finding travel plan: {str(e)}"

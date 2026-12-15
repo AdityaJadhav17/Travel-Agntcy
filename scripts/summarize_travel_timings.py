@@ -8,7 +8,7 @@ from math import ceil
 from statistics import median
 
 STAGES = {
-    "first_result", "conversation_queue", "conversation_load", "conversation_save",
+    "return_deadline", "first_result", "conversation_queue", "conversation_load", "conversation_save",
     "plan_matching", "parameter_extraction", "intent_classification",
     "combined_travel_decision", "a2a_round_trip", "provider_queue",
     "provider_cache_hit", "provider_cache_join", "flight_preview_round_trip",
