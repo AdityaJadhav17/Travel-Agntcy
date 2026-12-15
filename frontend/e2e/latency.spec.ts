@@ -845,6 +845,13 @@ test("flight sort and nonstop filter act locally and keep search actions separat
   ).toBeVisible()
   await expect(
     page.getByRole("group", { name: "Compare returned flights" }),
+  ).toBeVisible()
+  await page.getByLabel("Sort by").selectOption("fare")
+  await expect(page.getByRole("article").first()).toContainText(
+    "Outbound Nonstop Air",
+  )
+  await expect(
+    page.getByRole("group", { name: "Run another search" }),
   ).toHaveCount(0)
   await emit(page, {
     type: "done",
@@ -1253,4 +1260,50 @@ test("the planner keeps the input and example actions on screen", async ({
         .evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true)
   }
+})
+
+test("flight quotes stay available as hotel options arrive and clear on completion", async ({
+  page,
+}) => {
+  await controlledTimingStream(page)
+  await page.goto("/")
+  await submit(page)
+  await emit(page, {
+    type: "result",
+    component: "flights",
+    travel_result: flightResult,
+  })
+  const cards = page.getByRole("region", { name: "Travel results" })
+  await expect(cards).toContainText("Timing Fixture Air")
+  const hotel = {
+    id: "early",
+    name: "Early Inn",
+    nightly_usd: 100,
+    total_usd: 200,
+    overall_rating: 4,
+    location_rating: 4,
+  }
+  await emit(page, {
+    type: "result",
+    component: "hotels",
+    travel_result: {
+      ...flightResult,
+      kind: "hotel_only",
+      flights: [],
+      hotels: [hotel],
+      total_usd: 200,
+    },
+  })
+  await expect(cards).toHaveCount(2)
+  await expect(cards.first()).toContainText("Timing Fixture Air")
+  await expect(cards.last()).toContainText("Early Inn")
+  await expect(page.getByText(/Quoted flight \+ full hotel stay/)).toHaveCount(
+    0,
+  )
+  await emit(page, {
+    type: "done",
+    result: { response: "Trip ready", travel_result: flightResult },
+  })
+  await expect(cards).toHaveCount(1)
+  await expect(page.getByText("Early Inn")).toHaveCount(0)
 })

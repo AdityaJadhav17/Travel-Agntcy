@@ -2,11 +2,14 @@
 
 from datetime import date
 from threading import Event
+import os
 import time
 
 from fastapi import FastAPI, Request, HTTPException
 
 app = FastAPI()
+# Optional fixed network delay for isolated load tests, never set by request input.
+search_delay = int(os.getenv("FIXTURE_PROVIDER_DELAY_MS", "0")) / 1000
 transient_queries = set()
 request_counts = {"google_flights": 0, "google_hotels": 0, "other": 0}
 preview_return_gate = Event()
@@ -36,6 +39,8 @@ def eval_metrics():
 
 @app.get("/search")
 def search(request: Request):
+    if search_delay:
+        time.sleep(search_delay)
     params = request.query_params
     engine = params.get("engine")
     request_counts[engine if engine in request_counts else "other"] += 1

@@ -1552,6 +1552,10 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
                 is_one_way=params.is_one_way,
                 party=params,
                 allow_preview=not bool(params.flight_timing and params.flight_timing.outbound_departure_fallback),
+                **({"allow_verified_preview": True}
+                   if params.budget_amount is None
+                   and os.getenv("TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED", "false").lower() == "true"
+                   else {}),
                 **params.flight_search_options(),
             ), timeout=PROVIDER_TIMEOUT_SECONDS)
             

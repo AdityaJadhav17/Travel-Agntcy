@@ -61,3 +61,19 @@ def test_invalid_preview_does_not_retry(monkeypatch, stream, body, mime, error):
     with pytest.raises(preview.FlightPreviewError, match=error):
         asyncio.run(preview.fetch_flight_preview("http://fixture/search", "flights"))
     assert len(calls) == 1
+
+
+def test_preview_pool_reuses_client_and_closes_after_lifespan(stream):
+    calls = stream('{"type":"done","output":"ok"}\n')
+
+    async def scenario():
+        async with preview.preview_lifespan():
+            async with preview._preview_client() as client:
+                assert not client.is_closed
+            for _ in range(2):
+                assert await preview.fetch_flight_preview("http://fixture/search", "flights") == "ok"
+            assert not client.is_closed
+        assert client.is_closed
+
+    asyncio.run(scenario())
+    assert len(calls) == 2

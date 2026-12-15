@@ -26,7 +26,7 @@ from config.config import SERPAPI_API_KEY, SERPAPI_BASE_URL
 from agents.travel.flight_timing import FlightSearchTiming, FlightTiming, spread_departures
 from agents.travel.party import TravelParty
 from common.travel_timing import timed
-from agents.travel.provider_http import provider_concurrency_limit, provider_http_client
+from agents.travel.provider_http import provider_concurrency_limit, provider_http_client, search_cache
 
 logger = logging.getLogger("lungo.travel.serpapi_tools")
 
@@ -116,6 +116,13 @@ async def _request_search(params: dict) -> dict:
 
 
 async def _request_provider(params: dict) -> dict:
+    cache = search_cache()
+    if cache is None:
+        return await _fetch_provider(params)
+    return await cache.fetch(SERPAPI_BASE_URL, params, _fetch_provider)
+
+
+async def _fetch_provider(params: dict) -> dict:
     """Apply the per-process provider cap and stage timing around one call."""
     engine = str(params.get("engine", "provider"))
     stage = "return_lookup" if params.get("departure_token") else {

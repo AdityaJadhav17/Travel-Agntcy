@@ -47,6 +47,8 @@ async def main(secondary):
                 async for line in response.aiter_lines():
                     event = json.loads(line)
                     row.setdefault("first", elapsed())
+                    if event["type"] == "outbound_preview":
+                        row.setdefault("preview", elapsed())
                     if event["type"] in ("result", "verified_flight_preview"):
                         row.setdefault("card", elapsed())
                     if event["type"] == "error":

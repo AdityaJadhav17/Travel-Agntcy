@@ -8,6 +8,7 @@ x-python: &python
 x-env: &environment
   TRACING_ENABLED: "false"
   IDENTITY_AUTH_ENABLED: "false"
+  TRAVEL_SEARCH_CACHE_SECONDS: ${TRAVEL_SEARCH_CACHE_SECONDS:-0}
   TRAVEL_FLIGHT_PREVIEW_ENABLED: ${TRAVEL_FLIGHT_PREVIEW_ENABLED:-false}
   TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED: ${TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED:-false}
   TRAVEL_COMBINED_DECISION_ENABLED: ${TRAVEL_COMBINED_DECISION_ENABLED:-false}
@@ -44,6 +45,8 @@ services:
       retries: 30
   providers:
     <<: *python
+    environment:
+      FIXTURE_PROVIDER_DELAY_MS: ${FIXTURE_PROVIDER_DELAY_MS:-0}
     command: ["uv", "run", "--no-sync", "uvicorn", "tests.e2e.providers:app", "--host", "0.0.0.0", "--port", "9000"]
     networks: [test]
     healthcheck:

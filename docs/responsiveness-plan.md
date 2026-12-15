@@ -95,13 +95,13 @@ remains phase 2 work.
 
 ### Outbound preview implementation — 2026-11-17
 
-The opt-in implementation uses a small internal NDJSON route on the flight
+The preview implementation uses a small internal NDJSON route on the flight
 agent's existing HTTP server. It owns the flight task and cancels and awaits it
 when the supervisor disconnects. This provides an explicit cancellation path
 while the SDK's native A2A streaming handler owns its producer independently.
 The route is mounted only with the preview flag enabled and identity auth
-disabled, on the existing private Docker network. It is absent in the default
-configuration. Keep the flight service off host port bindings.
+disabled, on the existing private Docker network. The local Docker stack now
+enables it by default. Keep the flight service off host port bindings.
 
 The supervisor chooses the path before dispatching a primary round-trip search.
 The same provider search emits a snapshot of up to three outbound candidates
@@ -110,9 +110,10 @@ arrival time and stops. It is scoped to the pending chat and disappears on a
 verified result, failure or Stop. Final pricing and selection use the existing
 completed search output. An interrupted stream does not trigger another search.
 
-For opt-in persistence in local Docker, set `TRAVEL_FLIGHT_PREVIEW_ENABLED=true`
-in `.env`, then run `docker compose up -d --build ui` and `docker compose restart ui`.
-Set the flag to `false` and recreate the services to roll back the preview path.
+Existing explicit settings override the Docker defaults. Set
+`TRAVEL_FLIGHT_PREVIEW_ENABLED=false` and recreate the services to roll back
+the preview path. See the [load test report](search-performance.md) for the
+current defaults and measurements.
 `window.__travelLatency.print()` reports `firstOutboundPreviewMs` separately
 from `firstUsefulCardMs` and final render time.
 
@@ -204,10 +205,10 @@ all three token lookups. Across 12 samples per cap, median enrichment was
 first return was ready in about 186 ms. Every search made four provider calls
 and returned all three token-matched round-trip quotes.
 
-The opt-in first checked round-trip card uses the existing private flight
-stream. Enable both `TRAVEL_FLIGHT_PREVIEW_ENABLED` and
-`TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED` for standalone round trips without a
-budget filter. The card shows the first matching priced return while other
+The first checked round-trip card uses the existing private flight
+stream. The two flags `TRAVEL_FLIGHT_PREVIEW_ENABLED` and
+`TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED` apply to eligible standalone round
+trips and full trips without a budget filter. The card shows the first matching priced return while other
 fares are checked. It expires when a final card or error arrives, or when
 the search is stopped. Final ranking, recommendations, hotel compatibility
 and saved results use the completed quote set. Compare `firstUsefulCardMs`

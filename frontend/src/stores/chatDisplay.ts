@@ -38,6 +38,7 @@ export type ChatView =
       token: ChatRequestToken
       status: string
       partial: TravelResult | null
+      pendingFlights?: TravelResult | null
       outboundPreview?: OutboundPreviewFlight[] | null
       verifiedFlightPreview?: VerifiedFlightPreview | null
       text: string
@@ -129,6 +130,13 @@ export function chatDisplayReducer(
       case "partial":
         views.set(chatId, {
           ...view,
+          // Keep independent quotes separate until the server confirms a pairing.
+          pendingFlights:
+            event.result?.kind === "hotel_only"
+              ? view.partial?.kind === "flight_only"
+                ? view.partial
+                : view.pendingFlights
+              : null,
           partial: event.result,
           outboundPreview: null,
           verifiedFlightPreview: null,

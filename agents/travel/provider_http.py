@@ -9,6 +9,8 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
 
+from agents.travel.search_cache import SearchCache
+
 
 class _NoCookiesPolicy(DefaultCookiePolicy):
     def set_ok(self, cookie, request):
@@ -19,6 +21,7 @@ class _NoCookiesPolicy(DefaultCookiePolicy):
 
 
 _clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_caches: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _owners: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
@@ -47,6 +50,7 @@ async def provider_http_lifespan():
     loop = asyncio.get_running_loop()
     client = _clients.get(loop)
     if client is None or client.is_closed:
+        _caches[loop] = SearchCache()
         client = _new_client()
         _clients[loop] = client
     _owners[loop] = _owners.get(loop, 0) + 1
@@ -58,6 +62,7 @@ async def provider_http_lifespan():
             _owners[loop] = count
         else:
             _owners.pop(loop, None)
+            _caches.pop(loop, None)
             # A nested owner may have replaced an already closed client.
             current = _clients.pop(loop)
             close_task = asyncio.create_task(current.aclose())
@@ -79,3 +84,7 @@ async def provider_http_client():
         return
     async with _new_client() as client:
         yield client
+
+
+def search_cache() -> SearchCache | None:
+    return _caches.get(asyncio.get_running_loop())

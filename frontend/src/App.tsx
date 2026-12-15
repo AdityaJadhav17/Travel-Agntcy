@@ -535,8 +535,17 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                   )}
                   {isAgentLoading && (
                     <div className="mb-6 min-w-0 space-y-3 pt-1">
-                      {partialResult && (
-                        <StructuredTravelResultCard result={partialResult} />
+                      {[view.pendingFlights, partialResult].map(
+                        (result) =>
+                          result && (
+                            <StructuredTravelResultCard
+                              key={result.kind}
+                              result={result}
+                              allowFlightControls={
+                                result.kind === "flight_only"
+                              }
+                            />
+                          ),
                       )}
                       {(outboundPreview || verifiedFlight) && (
                         <OutboundPreviewCard

@@ -1,6 +1,9 @@
 """Consume the private flight stream and publish transient outbound options."""
 
+import asyncio
 import json
+import weakref
+from contextlib import asynccontextmanager
 import os
 
 import httpx
@@ -40,6 +43,30 @@ def preview_enabled() -> bool:
     )
 
 
+_preview_clients = weakref.WeakKeyDictionary()
+
+
+@asynccontextmanager
+async def preview_lifespan():
+    loop = asyncio.get_running_loop()
+    async with httpx.AsyncClient(trust_env=False, timeout=20.0) as client:
+        _preview_clients[loop] = client
+        try:
+            yield
+        finally:
+            _preview_clients.pop(loop)
+
+
+@asynccontextmanager
+async def _preview_client():
+    client = _preview_clients.get(asyncio.get_running_loop())
+    if client is not None:
+        yield client
+    else:
+        async with httpx.AsyncClient(trust_env=False, timeout=20.0) as standalone:
+            yield standalone
+
+
 class FlightPreviewError(RuntimeError):
     pass
 
@@ -48,7 +75,7 @@ async def fetch_flight_preview(url: str, query: str, *, verified_preview: bool =
     """Make one request. A failed stream must not launch a second search."""
     try:
         async with timed("flight_preview_round_trip", category="flight"):
-            async with httpx.AsyncClient(trust_env=False, timeout=20.0) as client:
+            async with _preview_client() as client:
                 async with client.stream("POST", url, json={
                     "query": query, "timing_id": current_request_id(),
                     **({"verified_preview": True} if verified_preview else {}),

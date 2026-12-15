@@ -46,6 +46,7 @@ from config.logging_config import setup_logging
 from common.version import get_version_info
 from agents.supervisors.travel.timing import TravelTimingMiddleware
 from agents.travel.provider_http import provider_http_lifespan
+from agents.supervisors.travel.graph.flight_preview import preview_lifespan
 from agents.supervisors.travel.security import (
     SecuritySettings,
     TravelSecurityMiddleware,
@@ -69,7 +70,7 @@ shared.set_factory(AgntcyFactory("lungo.travel_supervisor", enable_tracing=TRACI
 @asynccontextmanager
 async def lifespan(app):
     # Uvicorn drains requests before exiting this lifespan.
-    async with provider_http_lifespan():
+    async with provider_http_lifespan(), preview_lifespan():
         yield
 
 

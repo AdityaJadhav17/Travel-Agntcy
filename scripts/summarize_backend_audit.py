@@ -35,6 +35,8 @@ def main():
         for key in ("conversation_queue", "conversation_load", "conversation_save", "plan_matching"):
             if spans[key]:
                 row[key] = sum(spans[key])
+        row["cache_hits"] = len(spans["provider_cache_hit"])
+        row["cache_joins"] = len(spans["provider_cache_join"])
         row["a2a"] = sum(spans["a2a_round_trip"])
         row["agent_calls"] = len(spans["a2a_round_trip"])
         row["provider_calls"] = len(spans["provider_queue"])
@@ -62,6 +64,9 @@ def main():
             k: round(median(r[k] for r in rows), 3)
             for k in (
                 "first",
+                "preview",
+                "cache_hits",
+                "cache_joins",
                 "card",
                 "ms",
                 "extract",
