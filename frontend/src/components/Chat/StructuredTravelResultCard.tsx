@@ -386,6 +386,8 @@ export default function StructuredTravelResultCard({
   result,
   allowFlightControls = false,
   headerAction,
+  turn,
+  onRetryHotels,
   responseDetails,
   saveFlights = false,
   onRetryFlights,
@@ -393,6 +395,8 @@ export default function StructuredTravelResultCard({
   result: TravelResult
   allowFlightControls?: boolean
   headerAction?: ReactNode
+  turn?: number
+  onRetryHotels?: () => void
   responseDetails?: ReactNode
   saveFlights?: boolean
   onRetryFlights?: () => void
@@ -431,7 +435,10 @@ export default function StructuredTravelResultCard({
     .filter(Boolean)
     .join(" · ")
   return (
-    <section aria-label="Travel results" className="space-y-2 sm:space-y-4">
+    <section
+      aria-label={`Travel results · ${turn ? "Message " + turn : "Preview " + heading} · ${route || heading}`}
+      className="space-y-2 sm:space-y-4"
+    >
       <header className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-x-1">
           <h2
@@ -461,9 +468,24 @@ export default function StructuredTravelResultCard({
           </>
         )}
         {result.kind === "full_trip" && result.total_usd !== null && (
-          <p className="mt-2 font-semibold text-travel-text">
-            Quoted flight + full hotel stay: {usd(result.total_usd)}
-          </p>
+          <div
+            data-trip-total
+            className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-travel-accent-soft px-4 py-3 text-travel-text"
+          >
+            <div>
+              <p className="text-base font-semibold">Flights + hotel</p>
+              <p className="text-sm">
+                Full stay · {result.adults + result.children}{" "}
+                {result.adults + result.children === 1
+                  ? "traveler"
+                  : "travelers"}
+              </p>
+            </div>
+            <p className="text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
+              <span className="sr-only">Quoted flight + full hotel stay: </span>
+              {usd(result.total_usd)}
+            </p>
+          </div>
         )}
       </header>
       {responseDetails}
@@ -471,6 +493,15 @@ export default function StructuredTravelResultCard({
         <p className="rounded-xl border border-travel-border bg-travel-surface px-3 py-2 text-sm text-travel-text">
           {result.notice}
         </p>
+      )}
+      {onRetryHotels && (
+        <button
+          type="button"
+          onClick={onRetryHotels}
+          className="min-h-11 rounded-lg bg-travel-accent px-4 text-sm font-semibold text-travel-on-accent hover:bg-travel-accent-hover"
+        >
+          Retry hotels
+        </button>
       )}
       {(result.flights.length > 0 ||
         (result.incomplete_flights?.length ?? 0) > 0) && (

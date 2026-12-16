@@ -22,7 +22,8 @@ function Schedule({
   return (
     <>
       <p className="font-semibold tabular-nums">
-        {dep.time} → {arr.time}
+        <span className="whitespace-nowrap">{dep.time}</span>{" "}
+        <span className="whitespace-nowrap">→ {arr.time}</span>
       </p>
       <p>
         {[leg.departure_airport, leg.arrival_airport]

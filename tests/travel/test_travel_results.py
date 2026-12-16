@@ -149,7 +149,7 @@ def test_presentation_count_matches_requested_count_and_explains_shortfall_or_ca
     assert selected["activity_result_count"] == 3
     fewer = travel_result("activity_only", params, activities=activities[:2])
     assert len(fewer["activities"]) == 2
-    assert "Only 2 eligible options were found." in fewer["notice"]
+    assert "2 options match your search." in fewer["notice"]
     capped = travel_result("activity_only", trip(search_type="activity_only", activity_result_count=7), activities=activities)
     assert len(capped["activities"]) == 5
     assert "Showing up to 5 options per request." in capped["notice"]

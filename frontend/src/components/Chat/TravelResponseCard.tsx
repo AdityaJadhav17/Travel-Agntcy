@@ -33,6 +33,8 @@ interface TravelResponseCardProps {
   budget?: BudgetAssessment | null
   travelResult?: TravelResult | null
   onRetryFlights?: () => void
+  onRetryHotels?: () => void
+  turn?: number
 }
 
 // Detect response type based on content patterns
@@ -1180,6 +1182,8 @@ const TravelResponseWithBudget: React.FC<TravelResponseCardProps> = ({
   budget,
   travelResult,
   onRetryFlights,
+  onRetryHotels,
+  turn,
 }) => {
   const prefix = budget ? `${budget.message}\n\n` : ""
   const body =
@@ -1215,6 +1219,8 @@ const TravelResponseWithBudget: React.FC<TravelResponseCardProps> = ({
           allowFlightControls
           saveFlights
           onRetryFlights={onRetryFlights}
+          onRetryHotels={onRetryHotels}
+          turn={turn}
           headerAction={
             hasOriginal && (
               <ActionMenu

@@ -209,7 +209,7 @@ def timing_details(arrival, stay):
 
 
 def _timing_message(status, reasons, arrival):
-    stamp = arrival.strftime("%Y-%m-%d %H:%M") if arrival else "unknown"
+    stamp = arrival.strftime("%b %d at %I:%M %p local time") if arrival else "unknown"
     if "prior_night_booking_or_late_arrival_needs_confirmation" in reasons:
         return f"Estimated hotel arrival is {stamp}, after your check-in date. Ask the property if you can check in late and whether it will hold your room."
     if "arrival_after_provider_checkin_window" in reasons:
@@ -221,7 +221,7 @@ def _timing_message(status, reasons, arrival):
     if "early_arrival_wait_for_checkin" in reasons:
         return f"Estimated hotel arrival is {stamp}, before the provider's check-in opening; waiting may be required."
     if status == "compatible":
-        return f"Estimated hotel arrival is {stamp}; it fits the available timing evidence, but hotel arrangements are not independently confirmed."
+        return f"Estimated hotel arrival is {stamp}. Confirm check-in with the hotel."
     if "arrival_before_checkin_date" in reasons:
         return f"Estimated hotel arrival is {stamp}, before the booked check-in date; confirm the intended stay dates."
-    return "Arrival or stay timing evidence is incomplete; confirm timing with the property."
+    return "We couldn’t verify your arrival against check-in hours. Confirm timing with the hotel."

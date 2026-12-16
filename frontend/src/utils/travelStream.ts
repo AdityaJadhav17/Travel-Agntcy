@@ -9,6 +9,7 @@ export interface ApiResponse {
   budget_assessment?: BudgetAssessment | null
   travel_result?: TravelResult | null
   retry_hotels?: boolean
+  retry_search?: boolean
 }
 
 export interface OutboundPreviewFlight {
@@ -175,6 +176,7 @@ function result(value: unknown): ApiResponse {
     ...(record(value.trip_state) ? { trip_state: value.trip_state } : {}),
     budget_assessment: budget(value.budget_assessment),
     travel_result: parseTravelResult(value.travel_result),
+    ...(value.retry_search === true ? { retry_search: true } : {}),
     ...(typeof value.retry_hotels === "boolean"
       ? { retry_hotels: value.retry_hotels }
       : {}),

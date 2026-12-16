@@ -164,7 +164,22 @@ test("saved fares stay with their trip through later searches and reload", async
   ]) {
     await expect(snapshot).toContainText(detail)
   }
-  await expect(snapshot.locator("time")).toHaveAttribute("datetime", checkedAt)
+  const checked = snapshot.locator("time")
+  await expect(checked).toHaveAttribute("datetime", checkedAt)
+  await expect(checked).toHaveAttribute(
+    "title",
+    new Date(checkedAt).toUTCString(),
+  )
+  const localTime = await page.evaluate(
+    (stamp) =>
+      new Intl.DateTimeFormat(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }).format(new Date(stamp)),
+    checkedAt,
+  )
+  await expect(checked).toContainText(localTime)
   await snapshot.getByText("Connection details", { exact: true }).click()
   await expect(snapshot.getByText("Outbound · ORD (55m)")).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })

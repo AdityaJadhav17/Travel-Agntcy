@@ -177,7 +177,7 @@ export default function TripSummary({
   )
   const editor = (
     <div id={controlsId}>
-      <div className="flex flex-wrap gap-1 max-[380px]:text-xs max-[380px]:[&>button]:px-1">
+      <div className="flex flex-wrap gap-1 max-[380px]:text-xs max-[350px]:grid max-[350px]:grid-cols-3 max-[380px]:[&>button]:px-1 max-[350px]:[&>button]:text-xs">
         <button
           type="button"
           disabled={disabled}
@@ -218,11 +218,11 @@ export default function TripSummary({
           }
           onSubmit={submit}
           className={
-            "mt-2 space-y-2 border-t border-travel-border py-2" +
+            "mt-2 space-y-2 border-t border-travel-border py-2 max-[350px]:mt-1 max-[350px]:space-y-1 max-[350px]:py-1" +
             (compact ? "" : " max-h-[45dvh] overflow-y-auto")
           }
         >
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(7.75rem,100%),1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-2 max-[350px]:gap-1">
             {editing === "dates" ? (
               <>
                 <label className="space-y-1">
@@ -410,7 +410,15 @@ export default function TripSummary({
               setEditing(null)
             }}
           >
-            <div className="mb-3 text-travel-muted">{details}</div>
+            <div
+              className={
+                editing === "dates"
+                  ? "mb-3 text-travel-muted max-[350px]:hidden"
+                  : "mb-3 text-travel-muted"
+              }
+            >
+              {details}
+            </div>
             {editor}
           </TripDialog>
         ) : (

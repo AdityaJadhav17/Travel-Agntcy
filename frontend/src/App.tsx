@@ -180,24 +180,33 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
   }, [latestResultKey, conversationMessages])
 
   const previousChatId = useRef(currentChatId)
+  const previousPhase = useRef(view.phase)
   useLayoutEffect(() => {
     const switchedChat = previousChatId.current !== currentChatId
     previousChatId.current = currentChatId
+    const completed =
+      previousPhase.current === "pending" && view.phase === "succeeded"
+    previousPhase.current = view.phase
     const scroller = conversationScrollRef.current
-    // Explicit navigation and Send reveal the latest turn. Stream updates
-    // follow that turn only while the reader stays near the bottom.
-    if (scroller && (switchedChat || pendingToken)) {
-      followConversationRef.current = true
-      const heading = latestResultRef.current?.querySelector(
-        "[data-trip-result-heading]",
-      )
-      if (switchedChat && view.phase === "succeeded" && heading) {
-        heading.scrollIntoView({ block: "start" })
-      } else {
-        scroller.scrollTop = scroller.scrollHeight
-      }
+    if (!scroller) return
+    if (switchedChat || pendingToken) followConversationRef.current = true
+
+    // Anchor only this turn. A reader who scrolled away keeps their place.
+    const reveal = switchedChat || (completed && followConversationRef.current)
+    const result = latestResultRef.current
+    if (
+      reveal &&
+      view.phase === "succeeded" &&
+      result &&
+      (switchedChat || followUpResult)
+    ) {
+      scroller.scrollTop +=
+        result.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top
+    } else if (switchedChat || pendingToken || (reveal && completed)) {
+      scroller.scrollTop = scroller.scrollHeight
     }
-  }, [currentChatId, pendingToken, view.phase])
+  }, [currentChatId, pendingToken, view.phase, followUpResult])
 
   useLayoutEffect(() => {
     const scroller = conversationScrollRef.current
@@ -322,6 +331,7 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
           ? { trip_state: parseTripContext(response.trip_state) }
           : {}),
         retry_hotels: response.retry_hotels,
+        retry_search: response.retry_search,
       },
     })
   }
@@ -489,6 +499,15 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                           className="min-w-0 pt-1 text-[15px]"
                         >
                           <TravelResponseCard
+                            turn={index + 1}
+                            onRetryHotels={
+                              msg.retry_hotels &&
+                              index === conversationMessages.length - 1 &&
+                              view.phase === "succeeded" &&
+                              followUpResult
+                                ? () => void handleUserInput("Retry hotels")
+                                : undefined
+                            }
                             content={msg.content}
                             budget={msg.budget_assessment}
                             travelResult={msg.travel_result}
@@ -504,7 +523,9 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                             view.phase !== "deleting" && (
                               <TravelFollowUpActions
                                 result={followUpResult}
-                                retryHotels={msg.retry_hotels}
+                                retryHotels={
+                                  msg.retry_hotels && !followUpResult
+                                }
                                 onAction={(prompt) =>
                                   void handleUserInput(prompt)
                                 }
@@ -521,7 +542,12 @@ const TravelApp: React.FC<{ onLogout: () => Promise<void> }> = ({
                       chat={currentChat}
                       phase={view.phase}
                       draft={drafts.get(currentChatId) || ""}
-                      onRetry={(query) => void handleUserInput(query, true)}
+                      onRetry={(query) =>
+                        void handleUserInput(
+                          query,
+                          view.phase === "interrupted",
+                        )
+                      }
                       onEdit={(query) => {
                         updateDraft(currentChatId, query)
                         composer.current?.focus()

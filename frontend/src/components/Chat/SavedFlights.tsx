@@ -196,9 +196,33 @@ const checkedDate = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   hour: "numeric",
   minute: "2-digit",
-  timeZone: "UTC",
+
   timeZoneName: "short",
 })
+
+function CheckedTime({ stamp }: { stamp: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const date = new Date(stamp)
+  const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60_000))
+  const age =
+    minutes < 1
+      ? "just now"
+      : minutes < 60
+        ? minutes + " min ago"
+        : minutes < 1440
+          ? Math.floor(minutes / 60) + " hr ago"
+          : null
+  return (
+    <time dateTime={stamp} title={date.toUTCString()}>
+      {age && age + " · "}
+      {checkedDate.format(date)}
+    </time>
+  )
+}
 
 const fareNotice = "Saved quotes can change in price or availability."
 
@@ -270,10 +294,7 @@ function SavedFareActions({ flight }: { flight: SavedFlight }) {
         )}
         {(result?.status === "matched" || result?.status === "unconfirmed") && (
           <p>
-            Rechecked{" "}
-            <time dateTime={result.checkedAt}>
-              {checkedDate.format(new Date(result.checkedAt))}
-            </time>
+            Rechecked <CheckedTime stamp={result.checkedAt} />
           </p>
         )}
       </div>
@@ -341,10 +362,7 @@ function SavedItinerary({
         </div>
       </div>
       <p className="text-xs text-travel-muted">
-        Fare checked{" "}
-        <time dateTime={flight.checkedAt}>
-          {checkedDate.format(new Date(flight.checkedAt))}
-        </time>
+        Fare checked <CheckedTime stamp={flight.checkedAt} />
       </p>
       <LegSchedule leg={flight.outbound} label="Outbound" showAirline />
       {flight.returned && (

@@ -25,7 +25,7 @@ def test_presentation_selection_is_bounded_deduplicated_and_stable():
     assert notice == ""
     selected, notice = select_for_presentation(items, 8)
     assert [item["name"] for item in selected] == ["A", "B", "C"]
-    assert "up to 5" in notice and "Only 3" in notice
+    assert "up to 5" in notice and "3 options match your search." in notice
 
 
 def test_explicit_scope_exclusion_and_followup_preference_are_persisted():

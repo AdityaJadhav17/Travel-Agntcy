@@ -56,7 +56,15 @@ export default function SearchRecovery({
   onEdit: (prompt: string) => void
 }) {
   const interrupted = phase === "interrupted"
-  if (!interrupted && phase !== "failed" && phase !== "stopped") return null
+  const providerFailure =
+    phase === "succeeded" && chat.messages.at(-1)?.retry_search === true
+  if (
+    !providerFailure &&
+    !interrupted &&
+    phase !== "failed" &&
+    phase !== "stopped"
+  )
+    return null
   const last = chat.messages.at(interrupted ? -1 : -2)
   if (last?.role !== "user") return null
   const hasDraft = Boolean(draft && draft !== last.content)
@@ -77,7 +85,7 @@ export default function SearchRecovery({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {interrupted && (
+        {(interrupted || providerFailure) && (
           <RetryButton
             retryAt={chat.retryAt}
             retry={() => onRetry(last.content)}

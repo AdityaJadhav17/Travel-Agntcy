@@ -515,6 +515,7 @@ test("hotel failure keeps flights and retries hotels after reload", async ({
   page,
 }) => {
   const marker = randomUUID()
+  await page.setViewportSize({ width: 390, height: 844 })
   const prompt = `Plan Dallas to New York with transient hotel ${marker}`
   await page.goto("/")
   await send(page, prompt)
@@ -522,7 +523,10 @@ test("hotel failure keeps flights and retries hotels after reload", async ({
   expect(partial.travel_result.kind).toBe("flight_only")
   expect(partial.retry_hotels).toBe(true)
   expect(partial.partial_search.flights).toHaveLength(1)
-  await expect(page.getByRole("button", { name: "Retry hotels" })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Retry hotels" }),
+  ).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1280, height: 850 })
   await page.reload()
   await page.getByRole("button", { name: /^DFW → JFK\b/ }).click()
   const response = page.waitForResponse((reply) =>
@@ -533,6 +537,12 @@ test("hotel failure keeps flights and retries hotels after reload", async ({
   expect(completed.travel_result.kind).toBe("full_trip")
   expect(completed.travel_result.total_usd).toBe(540)
   expect(completed.partial_search).toBeNull()
+  const regions = page.getByRole("region", { name: /^Travel results/ })
+  await expect(regions).toHaveCount(2)
+  const names = await regions.evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("aria-label")),
+  )
+  expect(new Set(names).size).toBe(2)
   await expect(page.getByRole("button", { name: "Retry hotels" })).toHaveCount(
     0,
   )
@@ -960,4 +970,103 @@ test("past dates and unavailable providers give actionable replies", async ({
     /unavailable|failed|error|couldn't|could not/i,
   )
   await expect(page.getByRole("textbox")).toBeEnabled()
+})
+
+for (const [width, height] of [
+  [360, 640],
+  [390, 844],
+  [1440, 900],
+] as const) {
+  test(`completed trip keeps the total and actions in view at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto("/")
+    const result = await send(
+      page,
+      `Plan a trip from Dallas to New York ${start} to ${end} for 2 adults`,
+    )
+    expect(result.travel_result.kind).toBe("full_trip")
+    const total = page.locator("[data-trip-total]")
+    await expect(total).toContainText("2 travelers")
+    await expect(total).toContainText("$")
+    await expect(total).toBeInViewport({ ratio: 1 })
+    await expect(
+      page.getByRole("heading", { name: "Your trip" }),
+    ).toBeInViewport({ ratio: 1 })
+    await expect(
+      page.getByRole("button", { name: "Trip timeline" }),
+    ).toBeInViewport({ ratio: 1 })
+    if (width !== 360) return
+    await page.setViewportSize({ width: 320, height: 480 })
+    await page.getByRole("button", { name: "Edit trip" }).click()
+    await page.getByRole("button", { name: "Change dates" }).click()
+    const a = await page.getByLabel("Departure", { exact: true }).boundingBox()
+    const b = await page.getByLabel("Return", { exact: true }).boundingBox()
+    expect(a!.width).toBeGreaterThan(200)
+    expect(b!.y).toBeGreaterThan(a!.y)
+    await expect(page.getByPlaceholder("Enter amount")).toBeInViewport({
+      ratio: 1,
+    })
+    await expect(
+      page.getByRole("button", { name: "Search with changes" }),
+    ).toBeInViewport({ ratio: 1 })
+  })
+}
+
+test("compare stays visible and three flight clocks stay intact", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto("/")
+  await send(page, `Find one-way flights from Seattle to Chicago on ${start}`)
+  const compare = page.getByRole("button", { name: "Compare flights" })
+  await expect(compare).toBeInViewport({ ratio: 1 })
+  await compare.click()
+  const dialog = page.getByRole("dialog", { name: "Compare flights" })
+  await dialog.getByRole("checkbox").nth(2).check()
+  const clocks = dialog
+    .getByRole("region", { name: "Side-by-side flights" })
+    .locator("span")
+    .filter({ hasText: /\d+:\d+ (AM|PM)/ })
+  await expect(clocks).toHaveCount(6)
+  expect(
+    await clocks.evaluateAll((nodes) =>
+      nodes.every((node) => {
+        // Arrow and digit glyphs can use separate fonts on the same line.
+        const box = node.getBoundingClientRect()
+        const column = node.parentElement!.getBoundingClientRect()
+        return (
+          box.height <= parseFloat(getComputedStyle(node).lineHeight) + 1 &&
+          box.left >= column.left - 1 &&
+          box.right <= column.right + 1
+        )
+      }),
+    ),
+  ).toBe(true)
+})
+
+test("hotel outage offers a fresh attempt with the same prompt", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/")
+  const prompt = `Hotels only failure from ${start} to ${end}`
+  const request = () =>
+    page.waitForRequest((r) => r.url().endsWith("/agent/prompt/stream"))
+  const first = request()
+  const result = await send(page, prompt)
+  expect(result.retry_search).toBe(true)
+  expect(result.response).not.toContain("returned quotes")
+  const retry = page.getByRole("button", { name: "Retry search" })
+  await expect(retry).toBeInViewport({ ratio: 1 })
+  const second = request()
+  await retry.click()
+  const a = (await first).postDataJSON()
+  const b = (await second).postDataJSON()
+  expect(b.prompt).toBe(prompt)
+  expect(b.conversation_id).toBe(a.conversation_id)
+  expect(b.request_id).not.toBe(a.request_id)
+  await page.getByRole("button", { name: "Edit request" }).click()
+  await expect(page.getByRole("textbox")).toHaveValue(prompt)
 })

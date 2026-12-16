@@ -35,7 +35,8 @@ def select_for_presentation(items: Sequence, requested_count: int | None = None,
     if requested > limit:
         notices.append(f"Showing up to {limit} options per request.")
     if len(unique) < min(requested, limit):
-        notices.append(f"Only {len(selected)} eligible option{'s' if len(selected) != 1 else ''} were found.")
+        notices.append("1 option matches your search." if len(selected) == 1
+                       else f"{len(selected)} options match your search.")
     return selected, " ".join(notices)
 
 

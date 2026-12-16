@@ -14,6 +14,7 @@ interface ConversationMessage {
   travel_result?: TravelResult | null
   trip_state?: TripContext | null
   retry_hotels?: boolean
+  retry_search?: boolean
 }
 
 export interface ChatHistoryItem {

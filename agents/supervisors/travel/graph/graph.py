@@ -106,6 +106,7 @@ class GraphState(MessagesState):
     travel_result: dict | None = None
     partial_search: dict | None = None
     retry_hotels: bool = False
+    retry_search: bool = False
     explanation_prefix: str = ""
 
 
@@ -1052,7 +1053,7 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         else:
             result = await (self._handle_nearby_airport_search(params) if comparison_requested
                             else handlers[params.search_type](params))
-        if params.search_type != "activity_only":
+        if params.search_type != "activity_only" and not result.get("retry_search"):
             # Keep the budget prefix intact for the UI's structured assessment.
             label = params.label(params.search_type)
             for message in result.get("messages", []):
@@ -1204,7 +1205,8 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         except Exception as e:
             logger.error(f"Error searching activities: {type(e).__name__}")
             emit("error", component="activities", message="Activity provider unavailable")
-            return self._quoted_response("The activity provider is unavailable. Please try again later.")
+            return {**self._quoted_response("The activity provider is unavailable. Please try again later."),
+                    "retry_search": True}
 
     async def _handle_hotel_only_search(self, params: TravelSearchArgs) -> dict:
         """
@@ -1270,7 +1272,8 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         except Exception as e:
             logger.error(f"Error searching hotels: {type(e).__name__}")
             emit("error", component="hotels", message="Hotel provider unavailable")
-            return self._quoted_response("The hotel provider is unavailable. Please try again later.")
+            return {**self._quoted_response("The hotel provider is unavailable. Please try again later."),
+                    "retry_search": True}
 
     async def _handle_flight_only_search(self, params: TravelSearchArgs, *, comparison_for_trip=False) -> dict:
         """
@@ -1369,7 +1372,8 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         except Exception as e:
             logger.error(f"Error searching flights: {type(e).__name__}")
             emit("error", component="flights", message="Flight provider unavailable")
-            return self._quoted_response("The flight provider is unavailable. Please try again later.")
+            return {**self._quoted_response("The flight provider is unavailable. Please try again later."),
+                    "retry_search": True}
 
     @staticmethod
     def _flight_timing_no_matches(params):
@@ -1622,7 +1626,8 @@ Respond with ONLY 'travel_search', 'change_hotel', 'explain_recommendation' or '
         except Exception as e:
             logger.error("Error during full trip search: %s", type(e).__name__)
             emit("error", component="trip", message="Trip search unavailable")
-            return self._quoted_response("The trip search could not finish. Please try again later.")
+            return {**self._quoted_response("The trip search could not finish. Please try again later."),
+                    "retry_search": True}
 
     @staticmethod
     def _extraction_context(state: GraphState, latest: str | list) -> str:
@@ -2529,6 +2534,7 @@ Set should_continue to FALSE if:
                         "recommendation": result.get("recommendation"),
                         "travel_result": result.get("travel_result"),
                         "partial_search": result.get("partial_search"),
+                        "retry_search": result.get("retry_search", False),
                         "retry_hotels": result.get("retry_hotels", False)}
         raise RuntimeError("No valid response generated")
 
