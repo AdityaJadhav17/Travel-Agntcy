@@ -1,3 +1,4 @@
+import { accountKey } from "@/utils/authSession"
 import { useLayoutEffect, useReducer, useState } from "react"
 import {
   chatDisplayReducer,
@@ -9,7 +10,7 @@ const historyKey = "travel_chat_history"
 
 function readHistory() {
   try {
-    const raw = localStorage.getItem(historyKey)
+    const raw = localStorage.getItem(accountKey(historyKey))
     const parsed: unknown = raw === null ? [] : JSON.parse(raw)
     const display = restoreChatDisplay(parsed)
     return {
@@ -23,7 +24,7 @@ function readHistory() {
 }
 
 async function storeHistory(history: ChatHistoryItem[]) {
-  localStorage.setItem(historyKey, JSON.stringify(history))
+  localStorage.setItem(accountKey(historyKey), JSON.stringify(history))
 }
 
 export function useTripHistory() {

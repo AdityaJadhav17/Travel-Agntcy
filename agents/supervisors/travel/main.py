@@ -18,8 +18,6 @@ from contextlib import asynccontextmanager
 import logging
 import json
 import asyncio
-import hashlib
-import hmac
 from pathlib import Path
 from uuid import UUID
 from asyncio import to_thread
@@ -51,7 +49,7 @@ from agents.supervisors.travel.security import (
     SecuritySettings,
     TravelSecurityMiddleware,
     clear_auth_cookie,
-    is_authenticated,
+    key_account, principal, signing_key, scoped_id,
     issue_cookie,
     set_auth_cookie,
 )
@@ -93,7 +91,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(TRAVEL_ALLOWED_ORIGINS),
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Travel-Account"],
     allow_credentials=True,
     expose_headers=["X-Travel-Timing-Id"],
 )
@@ -133,13 +131,12 @@ async def login(request: LoginRequest):
     if not settings.access_key:
         return JSONResponse({"detail": "Authentication is not configured"}, status_code=503,
                             headers={"Cache-Control": "no-store"})
-    supplied = hashlib.sha256(request.access_key.encode("utf-8")).digest()
-    expected = hashlib.sha256(settings.access_key.encode("utf-8")).digest()
-    if not hmac.compare_digest(supplied, expected):
+    name = key_account(request.access_key, settings)
+    if name is None:
         return JSONResponse({"detail": "Authentication failed"}, status_code=401,
                             headers={"Cache-Control": "no-store"})
-    response = JSONResponse({"authenticated": True}, headers={"Cache-Control": "no-store"})
-    set_auth_cookie(response, issue_cookie(settings.access_key), settings)
+    response = JSONResponse({"authenticated": True, **({"account": name} if settings.users else {})}, headers={"Cache-Control": "no-store"})
+    set_auth_cookie(response, issue_cookie(signing_key(name, settings)), settings)
     return response
 
 
@@ -148,8 +145,8 @@ async def auth_status(request: Request):
     settings = SecuritySettings()
     if not settings.enabled:
         return JSONResponse({"authenticated": True}, headers={"Cache-Control": "no-store"})
-    authenticated, _ = is_authenticated(request.scope, settings)
-    return JSONResponse({"authenticated": authenticated}, headers={"Cache-Control": "no-store"})
+    name, _ = principal(request.scope, settings)
+    return JSONResponse({"authenticated": bool(name), **({"account": name} if name and settings.users else {})}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/auth/logout")
@@ -205,12 +202,13 @@ async def _conversation_response(request: PromptRequest, session_id: str):
     if not request.request_id:
         raise HTTPException(422, "request_id is required for a conversation turn")
     conversation_id = str(request.conversation_id)
+    storage_id = scoped_id(conversation_id)
     request_id = str(request.request_id)
     waiting = perf_counter()
-    async with conversation_turns.acquire(conversation_id):
+    async with conversation_turns.acquire(storage_id):
         record_stage("conversation_queue", waiting)
         async with timed("conversation_load", category="storage"):
-            saved = await to_thread(conversation_store.load, conversation_id)
+            saved = await to_thread(conversation_store.load, storage_id)
         cached = saved["requests"].get(request_id)
         if cached:
             if cached["prompt"] != request.prompt:
@@ -222,7 +220,7 @@ async def _conversation_response(request: PromptRequest, session_id: str):
         )
         result = {**turn, "conversation_id": conversation_id, "session_id": session_id}
         async with timed("conversation_save", category="storage"):
-            await to_thread(conversation_store.save, conversation_id, saved, request_id, request.prompt, result)
+            await to_thread(conversation_store.save, storage_id, saved, request_id, request.prompt, result)
         return result
 
 
@@ -264,8 +262,8 @@ async def handle_prompt(request: PromptRequest):
 
 @app.delete("/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: UUID):
-    """Delete local conversation memory; account ownership is a future deployment requirement."""
-    await to_thread(conversation_store.delete, str(conversation_id))
+    """Delete only the authenticated account's conversation."""
+    await to_thread(conversation_store.delete, scoped_id(str(conversation_id)))
 
 
 @app.post("/agent/prompt/stream")

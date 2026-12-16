@@ -6,7 +6,7 @@
 import { useRef, useEffect } from "react"
 import { v4 as uuid } from "uuid"
 import { travelApiUrl } from "@/utils/travelApi"
-import { signalAuthExpired } from "@/utils/authSession"
+import { signalAuthExpired, accountHeaders } from "@/utils/authSession"
 
 import {
   readTravelStream,
@@ -55,7 +55,7 @@ export const useAgentAPI = (): UseAgentAPIReturn => {
     try {
       const response = await fetch(`${travelApiUrl}/agent/prompt/stream`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...accountHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt,
           conversation_id: conversationId,
@@ -91,7 +91,7 @@ export const useAgentAPI = (): UseAgentAPIReturn => {
   const deleteConversation = async (conversationId: string) => {
     const response = await fetch(
       travelApiUrl + "/conversations/" + encodeURIComponent(conversationId),
-      { method: "DELETE", credentials: "include" },
+      { method: "DELETE", headers: accountHeaders(), credentials: "include" },
     )
     if (response.status === 401) signalAuthExpired()
     if (!response.ok) throw new Error("Failed to delete conversation")

@@ -1,7 +1,7 @@
 # Private local app protection
 
-This setup is for one trusted owner on one machine. It is not a public multi-user
-account system. All existing local conversations belong to that owner.
+The default installation is private to one owner. Optional named accounts are
+available for trusted users on the same machine. Existing conversations remain with the owner.
 
 ## Unlocking the app
 
@@ -18,8 +18,35 @@ localhost and 127.0.0.1. Local HTTP uses a non-Secure cookie; HTTPS deployments
 must set `TRAVEL_COOKIE_SECURE=true` and review the whole deployment first.
 
 Signing out clears the browser cookie. Rotate the app unlock key and restart the
-supervisor to invalidate all previously issued cookies and bearer credentials.
-This single-owner design does not provide individual device/session revocation.
+supervisor to invalidate all cookies and the owner bearer credential. Other
+accounts have independent bearer keys. Device-specific revocation is unavailable.
+
+## Optional named accounts
+
+Use a separate browser and operating system profile for each person. Browser trip
+history and saved flights are scoped by account, but people with access to the
+same browser profile can inspect its local storage. Changing accounts locks other
+open tabs on browsers supporting BroadcastChannel. Keep the project directory,
+volume and backups accessible only to the administrator.
+
+1. Configure a random owner key of at least 32 characters with the setup script.
+2. Run `python scripts/create_travel_key.py sam`. The random key is saved once to
+   `.runtime/accounts/sam.key`. Share it privately with that person. Only the
+   account name and SHA-256 digest appear on stdout.
+3. Merge that JSON entry into the single `TRAVEL_USER_KEY_HASHES` object in
+   `.env`. Use single quotes around the JSON value. Recreate the supervisor
+   and UI from the updated build. Never put raw guest keys in that object.
+4. Each person uses their own key in the existing unlock form. The server
+   derives ownership from authentication. The browser echoes the account name
+   on writes to detect stale sessions. Per-minute and daily quotas are per
+   account. Simultaneous requests share the process cap.
+5. Remove a digest and recreate the supervisor to revoke access. To rotate,
+   securely retire the old key file, issue a new key for that same person
+   and replace their digest. Never reassign a name to a different person.
+   The name owns persisted data even after revocation.
+
+Use at most 100 unique names beginning with a lowercase letter followed by up
+to 31 lowercase letters, numbers, underscores or hyphens. The name owner is reserved.
 
 ## Default protections
 

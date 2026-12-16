@@ -110,9 +110,9 @@ published host ports in the default setup. The API allows
 browser requests from `http://localhost:3000` and `http://127.0.0.1:3000` by
 default. For another UI origin, set `TRAVEL_ALLOWED_ORIGINS` to a comma-separated
 list of exact origins in the API environment. CORS does not authenticate requests.
-The app uses a single-owner unlock key, cookie authentication and request quotas;
-keep it private. Public multi-user deployment requires a separate security review
-and per-user ownership checks.
+The private app supports an owner and [optional named accounts](docs/local-security.md)
+with individual keys and quotas. Keep the service on loopback. See the
+[backup and recovery guide](docs/recovery.md) before storing important conversations.
 Compose uses `DOCKER_TRANSPORT_SERVER_ENDPOINT` (default `nats://nats:4222`),
 so a native-development `TRANSPORT_SERVER_ENDPOINT=...localhost...` cannot
 accidentally redirect containers to themselves.
@@ -142,7 +142,7 @@ loads the root `.env`; native transport defaults to `nats://localhost:4222`.
 Native agent HTTP listeners also default to `127.0.0.1`.
 The host-development override publishes the local NATS broker for native agents;
 use it only on a trusted development machine. Prefer the default Docker stack
-for the protected single-owner app flow.
+for the protected app flow.
 No manual PYTHONPATH export is needed with these module commands. Stop existing
 Compose application containers first if their ports are occupied. Stop native
 processes with Ctrl+C and NATS with `docker compose stop nats`.

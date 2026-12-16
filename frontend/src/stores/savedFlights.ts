@@ -1,3 +1,4 @@
+import { accountKey } from "@/utils/authSession"
 import {
   isFlightLeg,
   type FlightCard,
@@ -153,7 +154,7 @@ function isSavedQuote(value: unknown): value is SavedQuote {
 }
 
 export function savedFlightsKey(tripId: string) {
-  return `travel_saved_flights_v1:${tripId}`
+  return accountKey(`travel_saved_flights_v1:${tripId}`)
 }
 
 export function readSavedFlights(tripId: string): SavedFlight[] {

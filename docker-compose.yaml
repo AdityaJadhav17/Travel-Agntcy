@@ -39,7 +39,7 @@ services:
       - SERPAPI_API_KEY=${SERPAPI_API_KEY}
       - SERPAPI_BASE_URL=${SERPAPI_BASE_URL:-https://serpapi.com/search}
       - TRAVEL_SEARCH_CACHE_SECONDS=${TRAVEL_SEARCH_CACHE_SECONDS:-30}
-      - TRAVEL_PROVIDER_CONCURRENCY=${TRAVEL_PROVIDER_CONCURRENCY:-3}
+      - TRAVEL_PROVIDER_CONCURRENCY=${TRAVEL_FLIGHT_CONCURRENCY:-${TRAVEL_PROVIDER_CONCURRENCY:-4}}
       - TRAVEL_RETURN_GRACE_SECONDS=${TRAVEL_RETURN_GRACE_SECONDS:-2}
       - FLIGHT_AGENT_HOST=0.0.0.0
       - FLIGHT_AGENT_PORT=9001
@@ -143,7 +143,7 @@ services:
       - TRAVEL_SECURITY_ENABLED=true
       - TRAVEL_PARALLEL_AGENTS_ENABLED=${TRAVEL_PARALLEL_AGENTS_ENABLED:-true}
       - TRAVEL_FLIGHT_PREVIEW_ENABLED=${TRAVEL_FLIGHT_PREVIEW_ENABLED:-true}
-      - TRAVEL_COMBINED_DECISION_ENABLED=${TRAVEL_COMBINED_DECISION_ENABLED:-false}
+      - TRAVEL_COMBINED_DECISION_ENABLED=${TRAVEL_COMBINED_DECISION_ENABLED:-true}
       - TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED=${TRAVEL_VERIFIED_FLIGHT_PREVIEW_ENABLED:-true}
       - TRACING_ENABLED=${TRACING_ENABLED:-false}
       - DEFAULT_MESSAGE_TRANSPORT=${DEFAULT_MESSAGE_TRANSPORT:-NATS}
@@ -417,6 +417,19 @@ services:
       - "127.0.0.1:31234:31234"
     profiles:
       - oasf-translate
+
+  travel-backup:
+    profiles: ["backups"]
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    network_mode: none
+    read_only: true
+    restart: unless-stopped
+    volumes:
+      - travel-conversations:/data:ro
+      - ./scripts/travel_backup.py:/backup.py:ro
+      - ./.runtime/backups:/backups
+    entrypoint: ["python", "-B", "/backup.py"]
+    command: ["daily", "/data", "/backups"]
 
 volumes:
   travel-conversations:

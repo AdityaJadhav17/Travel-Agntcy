@@ -60,6 +60,7 @@ services:
     <<: *python
     environment:
       <<: *environment
+      TRAVEL_PROVIDER_CONCURRENCY: ${FIXTURE_FLIGHT_CONCURRENCY:-3}
       FLIGHT_AGENT_HOST: "0.0.0.0"
     command: ["uv", "run", "--no-sync", "python", "-m", "agents.flight.server"]
     networks: [test]

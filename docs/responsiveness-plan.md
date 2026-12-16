@@ -141,7 +141,7 @@ in tool dispatch or saved preferences. A bounded live comparison requires an
 agreed request budget. Removing the measured 1.58-second classification step is
 an illustrative opportunity only: a larger combined call may take longer.
 
-Set `TRAVEL_COMBINED_DECISION_ENABLED=true` to opt in. The supervisor tries the
+Compose now defaults to `TRAVEL_COMBINED_DECISION_ENABLED=true`. The supervisor tries the
 combined call on first turns that mention travel and have no saved trip or
 recommendation, when the two model roles resolve to the same model. It
 falls back to separate calls on uncertainty, invalid output, error, or timeout.
@@ -163,7 +163,7 @@ options for the same trip.
 The second provider lookup was also faster. Outbound plus the longest parallel
 return lookup fell from 7.52 s to 0.12 s. Cache status was unverified. The
 model-stage difference was 4.71 s for this pair. These timings exclude browser
-rendering. Keep the flag opt-in pending broader live comparisons.
+rendering. See the [live comparison](deployment-readiness.md).
 
 ## 4. Overlap flights and hotels where safe
 

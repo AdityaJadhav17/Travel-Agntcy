@@ -7,13 +7,19 @@ import {
 } from "react"
 import { KeyRound } from "lucide-react"
 import { travelApiUrl } from "@/utils/travelApi"
-import { AUTH_EXPIRED_EVENT } from "@/utils/authSession"
+import { AUTH_EXPIRED_EVENT, selectAccount } from "@/utils/authSession"
 
 type AuthGateProps = {
   children: (logout: () => Promise<void>) => ReactNode
 }
 
 type GateState = "checking" | "locked" | "unavailable" | "unlocked"
+
+// A single channel per tab never receives its own sign-in or sign-out message.
+const authChannel =
+  typeof BroadcastChannel === "undefined"
+    ? null
+    : new BroadcastChannel("travel-auth")
 
 const authUrl = `${travelApiUrl}/auth`
 
@@ -40,6 +46,7 @@ export default function AuthGate({ children }: AuthGateProps) {
             "boolean"
         )
           throw new Error("status")
+        if (active) selectAccount(body)
         if (active)
           setState(
             (body as { authenticated: boolean }).authenticated
@@ -67,7 +74,11 @@ export default function AuthGate({ children }: AuthGateProps) {
       setState("locked")
     }
     window.addEventListener(AUTH_EXPIRED_EVENT, relock)
-    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, relock)
+    authChannel?.addEventListener("message", relock)
+    return () => {
+      authChannel?.removeEventListener("message", relock)
+      window.removeEventListener(AUTH_EXPIRED_EVENT, relock)
+    }
   }, [])
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
@@ -99,6 +110,8 @@ export default function AuthGate({ children }: AuthGateProps) {
         return
       }
       if (!response.ok) throw new Error("login")
+      selectAccount(await response.json())
+      authChannel?.postMessage("changed")
       setAccessKey("")
       setState("unlocked")
     } catch {
@@ -130,6 +143,7 @@ export default function AuthGate({ children }: AuthGateProps) {
         }
         throw new Error("logout")
       }
+      authChannel?.postMessage("changed")
       setState("locked")
     } catch {
       setError(

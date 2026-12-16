@@ -17,7 +17,7 @@ The [opt-in probe](../scripts/audit_live_search.py) sent a synthetic DFW–JFK t
 | Hotels returned 18 options | 1,359 ms |
 | Activities returned 15 options | 6,223 ms |
 
-Both extraction paths matched the expected airport codes, party size and dates. The separate classifier recognized travel intent. Call order, startup and model variability confound the timing comparison. Keep combined decisions opt-in pending a larger routing and extraction evaluation. The flight search reached the 18 s return lookup deadline. The first checked fare was available 12.55 s before the search returned. This probe did not count how many returns completed.
+Both extraction paths matched the expected airport codes, party size and dates. The separate classifier recognized travel intent. Call order, startup and model variability confound the timing comparison. The [later comparison](deployment-readiness.md) includes more cases. The flight search reached the 18 s return lookup deadline. The first checked fare was available 12.55 s before the search returned. This probe did not count how many returns completed.
 
 A separate process with local caching enabled repeated the same provider inputs. Its first calls were already much faster, consistent with warm upstream inventory. Compare only consecutive calls in that process.
 

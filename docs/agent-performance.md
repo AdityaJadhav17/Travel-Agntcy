@@ -6,7 +6,7 @@
 
 - The flight agent gives remaining returns two seconds after the first verified fare on eligible, unfiltered preview searches. The original 18-second hard deadline still applies. Slow return quotes remain incomplete and the response says some returns could not be checked. This trades coverage for latency. A later, cheaper fare can be missed. Set TRAVEL_RETURN_GRACE_SECONDS=0 to disable the shorter deadline. Saved-fare rechecks, budget searches, explicit flight timing filters and requests without a checked preview retain the original behavior.
 - With TRAVEL_PARALLEL_AGENTS_ENABLED=true in local Docker, the supervisor sends hotel and activity A2A requests over pooled private HTTP to the existing agents. Each agent still caps provider concurrency at three. The change lets independent chats make progress concurrently. Within a trip, hotels still wait for arrival checks and activities wait for the budget decision. Identity-enabled and alternative transport configurations retain their original routing. Turn the flag off to revert.
-- [Usage monitoring](monitoring-and-costs.md) reports tokens by model role and provider attempts. [Security and privacy findings](../security_best_practices_report.md) include the outstanding dependency audit failure. Combined model routing stays opt-in.
+- [Usage monitoring](monitoring-and-costs.md) reports tokens by model role and provider attempts. [Security and privacy findings](../security_best_practices_report.md) include the outstanding dependency audit failure. See the [updated Compose defaults](deployment-readiness.md).
 
 ## Return lookup experiment
 

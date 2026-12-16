@@ -57,7 +57,7 @@ Loads use a consistent read snapshot. The first save creates a conversation only
 
 ## Model and provider experiments
 
-With the optional combined decision flag on the intermediate build, the two model stages became one on 172 eligible prompts. Across 231 prompt requests the model stage count dropped from 392 to 220. Warm full-trip median was 453.64 ms with the flag and 452.80 ms without. Both modes used the same deterministic extraction fixture and a nearly instantaneous classifier. Keep `TRAVEL_COMBINED_DECISION_ENABLED` off by default until live routing accuracy, fallback rates and latency are measured.
+With the optional combined decision flag on the intermediate build, the two model stages became one on 172 eligible prompts. Across 231 prompt requests the model stage count dropped from 392 to 220. Warm full-trip median was 453.64 ms with the flag and 452.80 ms without. Both modes used the same deterministic extraction fixture and a nearly instantaneous classifier. See the [later live model comparison](deployment-readiness.md) for updated defaults.
 
 Duplicate departure tokens now share one return lookup within a search. A regression test verifies two calls for three candidates with two unique tokens and verifies a new lookup on the next search. The standard fixtures used distinct tokens, so provider attempts did not decrease in those workloads. No prices are cached across searches.
 

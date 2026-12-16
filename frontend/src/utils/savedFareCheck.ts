@@ -1,6 +1,6 @@
 import type { SavedFlight } from "@/stores/savedFlights"
 import { isFlightLeg, type FlightLeg } from "@/types/travelResult"
-import { signalAuthExpired } from "@/utils/authSession"
+import { signalAuthExpired, accountHeaders } from "@/utils/authSession"
 import { travelApiUrl } from "@/utils/travelApi"
 
 type FareCheck =
@@ -107,7 +107,7 @@ export async function checkSavedFare(
   const response = await fetch(`${travelApiUrl}/flights/recheck`, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...accountHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({
       origin: flight.origin,
       destination: flight.destination,

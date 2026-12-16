@@ -1,4 +1,4 @@
-"""Single-owner access control and abuse limits for the local travel API."""
+"""Account-scoped access control and abuse limits for the local travel API."""
 
 from __future__ import annotations
 
@@ -13,9 +13,18 @@ import threading
 import time
 from collections import OrderedDict, deque
 from contextlib import closing
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+
+account = ContextVar("travel_account", default="owner")
+
+
+def scoped_id(value):
+    name = account.get()
+    return value if name == "owner" else f"{name}:{value}"
 
 
 COOKIE_NAME = "travel_owner"
@@ -49,6 +58,16 @@ class SecuritySettings:
         self.search_enabled = _env_bool("TRAVEL_SEARCH_ENABLED", True)
         self.cookie_secure = _env_bool("TRAVEL_COOKIE_SECURE", False)
         self.access_key = os.getenv("TRAVEL_ACCESS_KEY") or None
+        self.users = json.loads(os.getenv("TRAVEL_USER_KEY_HASHES") or "{}")
+        if self.users:
+            if (not self.enabled or not self.access_key or len(self.access_key) < 32
+                    or not isinstance(self.users, dict) or len(self.users) > 100
+                    or any(name == "owner" or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", name)
+                           or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                           for name, digest in self.users.items())
+                    or len(set(self.users.values())) != len(self.users)
+                    or hashlib.sha256(self.access_key.encode()).hexdigest() in self.users.values()):
+                raise ValueError("Invalid travel account configuration")
         origins = os.getenv(
             "TRAVEL_ALLOWED_ORIGINS",
             "http://localhost:3000,http://127.0.0.1:3000",
@@ -101,21 +120,42 @@ def _constant_time_equal(left: str, right: str) -> bool:
     return hmac.compare_digest(left_digest, right_digest)
 
 
-def is_authenticated(scope: Scope, settings: SecuritySettings) -> tuple[bool, bool]:
-    """Return (authenticated, used_cookie); bearer takes precedence if present."""
+def key_account(token, settings):
+    if not token or not settings.access_key:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8", errors="surrogatepass")).hexdigest()
+    user = "owner" if _constant_time_equal(token, settings.access_key) else None
+    for name, expected in settings.users.items():
+        if hmac.compare_digest(digest, expected):
+            user = name
+    return user
+
+
+def signing_key(name, settings):
+    if name == "owner":
+        return settings.access_key
+    payload = f"travel-session:{name}:{settings.users[name]}"
+    return hmac.new(settings.access_key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def principal(scope, settings):
     authorization = next(
         (value.decode("latin-1") for key, value in scope.get("headers", []) if key.lower() == b"authorization"),
         None,
     )
     if authorization is not None:
         scheme, _, token = authorization.partition(" ")
-        return bool(
-            settings.access_key
-            and scheme.lower() == "bearer"
-            and token
-            and _constant_time_equal(token, settings.access_key)
-        ), False
-    return valid_cookie(_cookie_from_header(scope), settings.access_key), True
+        return key_account(token, settings) if scheme.lower() == "bearer" else None, False
+    cookie = _cookie_from_header(scope)
+    for name in ("owner", *settings.users):
+        if valid_cookie(cookie, signing_key(name, settings)):
+            return name, True
+    return None, True
+
+
+def is_authenticated(scope, settings):
+    name, used_cookie = principal(scope, settings)
+    return name is not None, used_cookie
 
 
 def _origin(scope: Scope) -> str | None:
@@ -143,7 +183,7 @@ class TravelSecurityMiddleware:
             self.settings.allowed_origins = frozenset(allowed_origins)
         self._state_lock = threading.Lock()
         self._login_attempts: OrderedDict[str, deque[float]] = OrderedDict()
-        self._prompt_attempts: deque[float] = deque()
+        self._prompt_attempts = {}
         self._active = 0
         self._db_lock = threading.Lock()
         if self.settings.enabled:
@@ -177,15 +217,16 @@ class TravelSecurityMiddleware:
     def _prompt_limited(self) -> bool:
         now = time.monotonic()
         with self._state_lock:
-            while self._prompt_attempts and self._prompt_attempts[0] <= now - 60:
-                self._prompt_attempts.popleft()
-            if len(self._prompt_attempts) >= self.settings.per_minute:
+            attempts = self._prompt_attempts.setdefault(account.get(), deque())
+            while attempts and attempts[0] <= now - 60:
+                attempts.popleft()
+            if len(attempts) >= self.settings.per_minute:
                 return True
-            self._prompt_attempts.append(now)
+            attempts.append(now)
             return False
 
     def _take_daily_quota(self) -> bool:
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = scoped_id(datetime.now(timezone.utc).date().isoformat())
         with self._db_lock, closing(sqlite3.connect(self.settings.db_path, timeout=10, isolation_level=None)) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT used FROM daily_prompt_quota WHERE day = ?", (today,)).fetchone()
@@ -231,8 +272,8 @@ class TravelSecurityMiddleware:
                 return
 
         if modifying and not login and not logout:
-            authenticated, used_cookie = is_authenticated(scope, self.settings)
-            if not authenticated:
+            name, used_cookie = principal(scope, self.settings)
+            if not name:
                 await self._respond(send, 401, "Authentication required")
                 return
             if used_cookie and (
@@ -242,42 +283,16 @@ class TravelSecurityMiddleware:
                 await self._respond(send, 403, "Request origin not allowed")
                 return
 
-        if prompt:
-            if not self.settings.search_enabled:
-                await self._respond(send, 503, "Travel search is temporarily unavailable")
-                return
-            if self._prompt_limited():
-                await self._respond(send, 429, "Prompt rate limit exceeded", 60)
-                return
-            with self._state_lock:
-                at_capacity = self._active >= self.settings.active_limit
-                if not at_capacity:
-                    self._active += 1
-            if at_capacity:
-                await self._respond(send, 429, "Too many active prompts", 5)
-                return
-
+            if used_cookie and self.settings.users:
+                expected = [v for k, v in scope["headers"] if k.lower() == b"x-travel-account"]
+                if expected != [name.encode()]:
+                    await self._respond(send, 401, "Account changed. Please sign in again")
+                    return
+            token = account.set(name)
             try:
-                try:
-                    buffered = await asyncio.wait_for(self._buffer_request(receive, 64 * 1024), timeout=10)
-                except asyncio.TimeoutError:
-                    await self._respond(send, 408, "Request timed out")
-                    return
-                if buffered is None:
-                    await self._respond(send, 413, "Request body too large")
-                    return
-                try:
-                    allowed = await asyncio.to_thread(self._take_daily_quota)
-                except sqlite3.Error:
-                    await self._respond(send, 503, "Travel search is temporarily unavailable")
-                    return
-                if not allowed:
-                    await self._respond(send, 429, "Daily prompt quota exceeded", 86400)
-                    return
-                await self.app(scope, buffered, send)
+                await self._protected(scope, receive, send, prompt)
             finally:
-                with self._state_lock:
-                    self._active -= 1
+                account.reset(token)
             return
 
         if login:
@@ -293,6 +308,48 @@ class TravelSecurityMiddleware:
             return
 
         await self.app(scope, receive, send)
+
+    async def _protected(self, scope, receive, send, prompt):
+        if not prompt:
+            await self.app(scope, receive, send)
+            return
+        if not self.settings.search_enabled:
+            await self._respond(send, 503, "Travel search is temporarily unavailable")
+            return
+        if self._prompt_limited():
+            await self._respond(send, 429, "Prompt rate limit exceeded", 60)
+            return
+        with self._state_lock:
+            at_capacity = self._active >= self.settings.active_limit
+            if not at_capacity:
+                self._active += 1
+        if at_capacity:
+            await self._respond(send, 429, "Too many active prompts", 5)
+            return
+
+        try:
+            try:
+                buffered = await asyncio.wait_for(self._buffer_request(receive, 64 * 1024), timeout=10)
+            except asyncio.TimeoutError:
+                await self._respond(send, 408, "Request timed out")
+                return
+            if buffered is None:
+                await self._respond(send, 413, "Request body too large")
+                return
+            try:
+                allowed = await asyncio.to_thread(self._take_daily_quota)
+            except sqlite3.Error:
+                await self._respond(send, 503, "Travel search is temporarily unavailable")
+                return
+            if not allowed:
+                await self._respond(send, 429, "Daily prompt quota exceeded", 86400)
+                return
+            await self.app(scope, buffered, send)
+        finally:
+            with self._state_lock:
+                self._active -= 1
+        return
+
 
     @staticmethod
     async def _buffer_request(receive: Receive, limit: int) -> Receive | None:

@@ -75,9 +75,19 @@ test("local access key unlocks the travel app without being persisted", async ({
 
   await page.reload()
   await expect(page.getByRole("heading", { name: "Plan a trip" })).toBeVisible()
+  const other = await page.context().newPage()
+  await other.route("**/api/auth/status", (route) =>
+    route.fulfill({ json: { authenticated: true } }),
+  )
+  await other.goto("/")
+  await expect(
+    other.getByRole("heading", { name: "Plan a trip" }),
+  ).toBeVisible()
   await page.getByRole("button", { name: "Utilities" }).click()
   await page.getByRole("menuitem", { name: "Sign out" }).click()
   await expect(page.getByLabel("Local access key")).toBeVisible()
+  await expect(other.getByLabel("Local access key")).toBeVisible()
+  await other.close()
 })
 
 test("login errors explain wrong keys, throttling, and paused access", async ({
@@ -132,4 +142,31 @@ test("auth status network errors fail closed and can be retried", async ({
   online = true
   await page.getByRole("button", { name: "Try again" }).click()
   await expect(page.getByLabel("Local access key")).toBeVisible()
+})
+
+test("named accounts isolate browser history and bind requests to the active account", async ({
+  page,
+}) => {
+  let account = "sam"
+  await page.route("**/api/auth/status", (route) =>
+    route.fulfill({ json: { authenticated: true, account } }),
+  )
+  await page.goto("/")
+  const request = page.waitForRequest((req) =>
+    req.url().endsWith("/agent/prompt/stream"),
+  )
+  await page.getByRole("textbox").fill("Plan a trip to Seattle")
+  await page.getByRole("textbox").press("Enter")
+  expect(await (await request).headerValue("x-travel-account")).toBe("sam")
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        localStorage.getItem("travel:sam:travel_chat_history"),
+      ),
+    )
+    .toContain("Plan a trip to Seattle")
+  account = "owner"
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "Plan a trip" })).toBeVisible()
+  await expect(page.getByText("Plan a trip to Seattle")).toHaveCount(0)
 })

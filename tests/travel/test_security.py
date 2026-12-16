@@ -365,3 +365,62 @@ def test_chunked_request_replay_and_disconnect():
             assert await replay() == disconnect
 
     asyncio.run(exercise())
+
+
+def test_named_accounts_separate_history_replay_deletion_and_limits(tmp_path, monkeypatch):
+    import json
+    from uuid import uuid4
+    from agents.supervisors.travel.conversations import ConversationStore
+
+    owner, guest = "a" * 40, "b" * 40
+    monkeypatch.setenv("TRAVEL_ACCESS_KEY", owner)
+    monkeypatch.setenv("TRAVEL_SECURITY_ENABLED", "true")
+    monkeypatch.setenv("TRAVEL_SECURITY_DB", str(tmp_path / "security.sqlite3"))
+    monkeypatch.setenv("TRAVEL_PROMPT_DAILY_QUOTA", "1")
+    monkeypatch.setenv("TRAVEL_USER_KEY_HASHES", json.dumps({"sam": hashlib.sha256(guest.encode()).hexdigest()}))
+    repository = ConversationStore(tmp_path / "conversations.sqlite3")
+    monkeypatch.setattr(main, "conversation_store", repository)
+    monkeypatch.setattr(main.app, "middleware_stack", main.app.build_middleware_stack())
+    graph = AsyncMock(side_effect=[{"response": msg, "trip_state": {}} for msg in ("private", "separate")])
+    monkeypatch.setattr(main.travel_graph, "serve_conversation", graph)
+    monkeypatch.setattr(main, "session_start", lambda: contextlib.nullcontext({"executionID": "id"}))
+    cid = str(uuid4())
+    body = {"prompt": "plan", "conversation_id": cid, "request_id": str(uuid4())}
+    with TestClient(main.app) as client:
+        assert client.post("/agent/prompt", json=body, headers={"Authorization": "Bearer " + owner}).json()["response"] == "private"
+        assert client.post("/auth/login", json={"access_key": guest}, headers={"Origin": ORIGIN}).json()["account"] == "sam"
+        assert client.get("/auth/status").json()["account"] == "sam"
+        headers = {"Origin": ORIGIN, "X-Travel-Account": "owner"}
+        assert client.post("/agent/prompt", json=body, headers=headers).status_code == 401
+        headers["X-Travel-Account"] = "sam"
+        assert client.post("/agent/prompt", json=body, headers=headers).json()["response"] == "separate"
+        assert graph.await_args.args[1] == []
+        assert client.post("/agent/prompt", json=body, headers=headers).status_code == 429
+        assert client.delete("/conversations/" + cid, headers=headers).status_code == 204
+        assert repository.load(cid)["messages"][-1]["content"] == "private"
+    monkeypatch.setenv("TRAVEL_USER_KEY_HASHES", '{"owner":"invalid"}')
+    with pytest.raises(ValueError):
+        SecuritySettings()
+
+
+def test_guest_key_generation_and_rotation(tmp_path, monkeypatch):
+    import json
+    from scripts.create_travel_key import create
+    from agents.supervisors.travel.security import key_account, signing_key, valid_cookie
+
+    monkeypatch.setenv("TRAVEL_SECURITY_ENABLED", "true")
+    monkeypatch.setenv("TRAVEL_ACCESS_KEY", "x" * 40)
+    monkeypatch.setenv("TRAVEL_USER_KEY_HASHES", json.dumps(create("alex", tmp_path)))
+    settings = SecuritySettings()
+    secret = (tmp_path / "alex.key").read_text().strip()
+    assert key_account("", settings) is None
+    assert key_account(secret, settings) == "alex"
+    cookie = issue_cookie(signing_key("alex", settings))
+    with pytest.raises(FileExistsError):
+        create("alex", tmp_path)
+    with pytest.raises(ValueError):
+        create("owner", tmp_path)
+    monkeypatch.setenv("TRAVEL_USER_KEY_HASHES", json.dumps(create("alex", tmp_path / "rotation")))
+    rotated = SecuritySettings()
+    assert key_account(secret, rotated) is None
+    assert not valid_cookie(cookie, signing_key("alex", rotated))
